@@ -43,6 +43,28 @@ export function listUnsubscribeHeaders(ref: RecipientRef) {
   ];
 }
 
+// The member who received a message. An event message also names its
+// chapter.
+export async function recipientOwner(ref: RecipientRef, db = prisma) {
+  if (ref.kind === 'event') {
+    const row = await db.eventCommunicationRecipient.findUnique({
+      where: { id: ref.id },
+      select: {
+        hackerId: true,
+        communication: { select: { event: { select: { chapterId: true } } } },
+      },
+    });
+    return row
+      ? { hackerId: row.hackerId, chapterId: row.communication.event.chapterId }
+      : null;
+  }
+  const row = await db.weeklyEmailRecipient.findUnique({
+    where: { id: ref.id },
+    select: { hackerId: true },
+  });
+  return row ? { hackerId: row.hackerId, chapterId: null } : null;
+}
+
 // Turns off chapter email for the person who received this message. An event
 // message covers its chapter. The weekly email covers all of their chapters.
 export async function disableRecipientEmail(
@@ -50,39 +72,14 @@ export async function disableRecipientEmail(
   reason: 'UNSUBSCRIBE' | 'COMPLAINT',
   db = prisma
 ) {
+  const owner = await recipientOwner(ref, db);
+  if (!owner) return null;
   const now = new Date();
-  let hackerId: string;
-  let event: { chapterId: string; chapter: { slug: string } } | null = null;
-  if (ref.kind === 'event') {
-    const row = await db.eventCommunicationRecipient.findUnique({
-      where: { id: ref.id },
-      select: {
-        hackerId: true,
-        communication: {
-          select: {
-            event: {
-              select: { chapterId: true, chapter: { select: { slug: true } } },
-            },
-          },
-        },
-      },
-    });
-    if (!row) return null;
-    hackerId = row.hackerId;
-    event = row.communication.event;
-  } else {
-    const row = await db.weeklyEmailRecipient.findUnique({
-      where: { id: ref.id },
-      select: { hackerId: true },
-    });
-    if (!row) return null;
-    hackerId = row.hackerId;
-  }
   await db.$transaction(async tx => {
     await tx.chapterMembership.updateMany({
       where: {
-        hackerId,
-        ...(event ? { chapterId: event.chapterId } : {}),
+        hackerId: owner.hackerId,
+        ...(owner.chapterId ? { chapterId: owner.chapterId } : {}),
       },
       data: { emailNotificationsEnabled: false },
     });
@@ -94,5 +91,5 @@ export async function disableRecipientEmail(
       else await tx.weeklyEmailRecipient.updateMany({ where, data });
     }
   });
-  return { chapterSlug: event?.chapter.slug ?? null };
+  return owner;
 }

@@ -215,7 +215,7 @@ describe('unsubscribe', () => {
         'UNSUBSCRIBE',
         db
       )
-    ).toEqual({ chapterSlug: 'boston' });
+    ).toEqual({ hackerId: 'h1', chapterId: 'c1' });
     expect(db.chapterMembership.updateMany).toHaveBeenCalledWith({
       where: { hackerId: 'h1', chapterId: 'c1' },
       data: { emailNotificationsEnabled: false },
@@ -468,6 +468,32 @@ describe('link clicks', () => {
         eventRecipientId: recipientId,
       },
     });
+  });
+
+  it('sends the shared preferences link to the recipient page', async () => {
+    const db = trackingDb();
+    db.messageLink.findUnique.mockResolvedValue({
+      ...eventLink,
+      url: 'https://www.sundai.club/email/preferences',
+    });
+    db.eventCommunicationRecipient.findFirst.mockResolvedValue({
+      id: recipientId,
+      attemptedAt: new Date(Date.now() - 60_000),
+    });
+    expect(await recordLinkClick({ linkId, recipientId }, human, db)).toBe(
+      `https://www.sundai.club/email/preferences/event-${recipientId}`
+    );
+  });
+
+  it('keeps the shared preferences link for a recipient of another message', async () => {
+    const db = trackingDb();
+    db.messageLink.findUnique.mockResolvedValue({
+      ...eventLink,
+      url: 'https://www.sundai.club/email/preferences',
+    });
+    expect(await recordLinkClick({ linkId, recipientId }, human, db)).toBe(
+      'https://www.sundai.club/email/preferences'
+    );
   });
 
   it('marks a burst across links as a scanner, including earlier clicks', async () => {

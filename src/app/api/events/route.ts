@@ -205,8 +205,6 @@ export async function POST(req: Request) {
       audienceCanReorder = true,
       votingEndTime,
       topProjectCount,
-      topPitchSec,
-      defaultPitchSec,
     } = body || {};
     const canCreate =
       user?.role === 'SITE_ADMIN' ||
@@ -421,8 +419,6 @@ export async function POST(req: Request) {
                 parsedVotingEndTime ??
                 defaultVotingEndTime(parsedStartTime, parsedEndTime),
               ...(topProjectCount !== undefined && { topProjectCount }),
-              ...(topPitchSec !== undefined && { topPitchSec }),
-              ...(defaultPitchSec !== undefined && { defaultPitchSec }),
             },
           },
         },

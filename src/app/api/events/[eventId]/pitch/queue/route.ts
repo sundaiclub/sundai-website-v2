@@ -219,9 +219,6 @@ export async function POST(
           addedById: user.id,
           position: nextPos,
           isTopProject: false,
-          ...(pitchSession.phase === 'PITCHING' && {
-            allottedSec: pitchSession.defaultPitchSec,
-          }),
         },
       }),
     ]);

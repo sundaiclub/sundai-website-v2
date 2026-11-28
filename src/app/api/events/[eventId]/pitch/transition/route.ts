@@ -96,14 +96,12 @@ export async function POST(
           data: {
             status: idx === 0 ? 'CURRENT' : 'APPROVED',
             approved: true,
-            timerPhase: 'WAITING',
-            timerStartedAt: null,
             completedAt: null,
           },
         })
       );
     } else {
-      // Freshly entering pitching: rank by pitch likes, assign positions/times, and start on the first project.
+      // Freshly entering pitching: rank by pitch likes, assign positions, and start on the first project.
       const pitchProjects = await prisma.pitchProject.findMany({
         where: { pitchSessionId: pitchSession.id },
         include: {
@@ -127,12 +125,7 @@ export async function POST(
             status: idx === 0 ? 'CURRENT' : 'APPROVED',
             approved: true,
             isTopProject,
-            timerPhase: 'WAITING',
-            timerStartedAt: null,
             completedAt: null,
-            allottedSec: isTopProject
-              ? pitchSession.topPitchSec
-              : pitchSession.defaultPitchSec,
           },
         });
       });

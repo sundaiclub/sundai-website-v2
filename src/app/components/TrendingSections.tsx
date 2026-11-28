@@ -5,11 +5,9 @@ import Link from 'next/link';
 import { ProjectCard } from './Project';
 import EventSummaryCard from './EventSummaryCard';
 import type { Project as ProjectType } from '@/types/project';
-import { calculateProjectScore } from '@/lib/trending';
+import { calculateProjectScore, TRENDING_LIKE_WINDOW_DAYS } from '@/lib/trending';
 import type { PublicEventCard as PublicEventCardData } from '@/types/event-management';
 import type { UserInfo } from '../contexts/UserContext';
-
-const HOT_PROJECT_LIKE_WINDOW_DAYS = 7;
 
 interface TrendingSectionsProps {
   events?: PublicEventCardData[];
@@ -66,10 +64,10 @@ export default function TrendingSections({
   const sortByVotesThisWeek = (a: ProjectType, b: ProjectType) => {
     return (
       calculateProjectScore(b, {
-        recentLikeWindowDays: HOT_PROJECT_LIKE_WINDOW_DAYS,
+        recentLikeWindowDays: TRENDING_LIKE_WINDOW_DAYS,
       }) -
       calculateProjectScore(a, {
-        recentLikeWindowDays: HOT_PROJECT_LIKE_WINDOW_DAYS,
+        recentLikeWindowDays: TRENDING_LIKE_WINDOW_DAYS,
       })
     );
   };

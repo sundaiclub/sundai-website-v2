@@ -23,7 +23,7 @@ describe('AddProjectDialog', () => {
               preview: 'Existing queue item',
               startDate: '2026-08-20T00:00:00.000Z',
               eventAdded: true,
-              pitchAdded: true,
+              pitch: { status: 'QUEUED', place: 3 },
             },
             {
               id: 'project-event-only',
@@ -31,7 +31,7 @@ describe('AddProjectDialog', () => {
               preview: 'Can still join the queue',
               startDate: '2026-08-21T00:00:00.000Z',
               eventAdded: true,
-              pitchAdded: false,
+              pitch: null,
             },
           ],
         }),
@@ -49,14 +49,14 @@ describe('AddProjectDialog', () => {
               title: 'Already pitching',
               startDate: '2026-08-20T00:00:00.000Z',
               eventAdded: true,
-              pitchAdded: true,
+              pitch: { status: 'QUEUED', place: null },
             },
             {
               id: 'project-event-only',
               title: 'Event only',
               startDate: '2026-08-21T00:00:00.000Z',
               eventAdded: true,
-              pitchAdded: true,
+              pitch: { status: 'QUEUED', place: null },
             },
           ],
         }),
@@ -71,7 +71,7 @@ describe('AddProjectDialog', () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          projects: [{ id: 'p1', title: 'Missing link', pitchAdded: false }],
+          projects: [{ id: 'p1', title: 'Missing link', pitch: null }],
         }),
       })
       .mockResolvedValueOnce({
@@ -118,15 +118,17 @@ describe('AddProjectDialog', () => {
     expect(screen.getByRole('dialog').firstElementChild).toHaveClass(
       '!bg-gray-900'
     );
-    expect(await screen.findByText('Already added')).toBeInTheDocument();
+    expect(await screen.findByText('In pitch queue')).toBeInTheDocument();
+    expect(screen.getByText('#3 in line')).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', { name: /already pitching/i })
+    ).toBeDisabled();
 
     fireEvent.click(screen.getByRole('radio', { name: /event only/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }));
 
     expect(
-      await screen.findByText(
-        'Successfully added to the event and pitch queue.'
-      )
+      await screen.findByText('Added “Event only” to the pitch queue.')
     ).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
@@ -144,7 +146,7 @@ describe('AddProjectDialog', () => {
               title: 'Shared project',
               startDate: '2026-08-20T00:00:00.000Z',
               eventAdded: false,
-              pitchAdded: false,
+              pitch: null,
             },
           ],
         }),

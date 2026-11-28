@@ -18,10 +18,8 @@ jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn() }));
 const prisma = require('../../src/lib/prisma').default;
 const mockAuth = require('@clerk/nextjs/server').auth as jest.Mock;
 
-const eventTimingConfig = {
+const eventPitchConfig = {
   topProjectCount: 5,
-  topPitchSec: 300,
-  defaultPitchSec: 180,
 };
 
 function makeRequest(body: object = {}) {
@@ -36,7 +34,7 @@ describe('/api/events/[eventId]/transition', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.chapterMembership.findFirst.mockResolvedValue(null);
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'VOTING', ...eventTimingConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'VOTING', ...eventPitchConfig });
     prisma.pitchSession.findUnique.mockResolvedValue({ id: 'ps1', phase: 'VOTING', projects: [] });
     prisma.pitchSession.update.mockResolvedValue({ id: 'ps1', phase: 'FINISHED' });
   });
@@ -44,7 +42,7 @@ describe('/api/events/[eventId]/transition', () => {
   it('requires site admin or event staff', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-1' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h1', role: 'HACKER' });
-    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig });
+    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig });
 
     const res = await POST_TRANSITION(makeRequest({ targetPhase: 'PITCHING' }) as any, { params: { eventId: 'e1' } } as any);
     expect(res.status).toBe(403);
@@ -57,9 +55,9 @@ describe('/api/events/[eventId]/transition', () => {
       id: 'e1',
       phase: 'PITCHING',
       staff: [{ hackerId: 'h-mc', role: 'MC' }],
-      ...eventTimingConfig,
+      ...eventPitchConfig,
     });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventTimingConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventPitchConfig });
     prisma.pitchSession.update.mockResolvedValue({ id: 'ps1', phase: 'FINISHED' });
 
     const res = await POST_TRANSITION(makeRequest({ targetPhase: 'FINISHED' }) as any, { params: { eventId: 'e1' } } as any);
@@ -74,9 +72,9 @@ describe('/api/events/[eventId]/transition', () => {
       id: 'e1',
       phase: 'PITCHING',
       staff: [{ hackerId: 'h-co-mc', role: 'CO_MC' }],
-      ...eventTimingConfig,
+      ...eventPitchConfig,
     });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventTimingConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventPitchConfig });
     prisma.pitchSession.update.mockResolvedValue({ id: 'ps1', phase: 'FINISHED' });
 
     const res = await POST_TRANSITION(makeRequest({ targetPhase: 'FINISHED' }) as any, { params: { eventId: 'e1' } } as any);
@@ -103,13 +101,13 @@ describe('/api/events/[eventId]/transition', () => {
       id: 'e1',
       chapterId: 'chapter-boston',
       staff: [],
-      ...eventTimingConfig,
+      ...eventPitchConfig,
     });
     prisma.pitchSession.findFirst.mockResolvedValue({
       id: 'ps1',
       eventId: 'e1',
       phase: 'PITCHING',
-      ...eventTimingConfig,
+      ...eventPitchConfig,
     });
 
     const response = await POST_TRANSITION(
@@ -123,8 +121,8 @@ describe('/api/events/[eventId]/transition', () => {
   it('requires a valid target phase', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
-    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'VOTING', ...eventTimingConfig });
+    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'VOTING', ...eventPitchConfig });
 
     const res = await POST_TRANSITION(makeRequest({}) as any, { params: { eventId: 'e1' } } as any);
     expect(res.status).toBe(400);
@@ -135,8 +133,8 @@ describe('/api/events/[eventId]/transition', () => {
   it('rejects when the event is already in the target phase', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
-    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'FINISHED', staff: [], ...eventTimingConfig });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'FINISHED', ...eventTimingConfig });
+    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'FINISHED', staff: [], ...eventPitchConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'FINISHED', ...eventPitchConfig });
 
     const res = await POST_TRANSITION(makeRequest({ targetPhase: 'FINISHED' }) as any, { params: { eventId: 'e1' } } as any);
     expect(res.status).toBe(400);
@@ -147,8 +145,8 @@ describe('/api/events/[eventId]/transition', () => {
   it('transitions from PITCHING to FINISHED', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
-    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'PITCHING', staff: [], ...eventTimingConfig });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventTimingConfig });
+    prisma.event.findUnique.mockResolvedValue({ id: 'e1', phase: 'PITCHING', staff: [], ...eventPitchConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventPitchConfig });
     prisma.pitchSession.update.mockResolvedValue({ id: 'ps1', phase: 'FINISHED' });
 
     const res = await POST_TRANSITION(makeRequest({ targetPhase: 'FINISHED' }) as any, { params: { eventId: 'e1' } } as any);
@@ -163,9 +161,9 @@ describe('/api/events/[eventId]/transition', () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', projects: [] });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventTimingConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'PITCHING', ...eventPitchConfig });
     prisma.pitchProject.updateMany.mockResolvedValue({ count: 6 });
     prisma.pitchSession.update.mockResolvedValue({ id: 'e1', phase: 'VOTING' });
     prisma.$transaction.mockResolvedValue([]);
@@ -191,12 +189,12 @@ describe('/api/events/[eventId]/transition', () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'FINISHED', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'FINISHED', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
-    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'FINISHED', ...eventTimingConfig });
+    prisma.pitchSession.findFirst.mockResolvedValue({ id: 'ps1', eventId: 'e1', phase: 'FINISHED', ...eventPitchConfig });
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'DONE', timerPhase: 'COMPLETED' },
-      { id: 'ep2', position: 2, status: 'DONE', timerPhase: 'COMPLETED' },
+      { id: 'ep1', position: 1, status: 'DONE' },
+      { id: 'ep2', position: 2, status: 'DONE' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
     prisma.pitchSession.update.mockResolvedValue({});
@@ -214,8 +212,6 @@ describe('/api/events/[eventId]/transition', () => {
       data: expect.objectContaining({
         status: 'CURRENT',
         approved: true,
-        timerPhase: 'WAITING',
-        timerStartedAt: null,
         completedAt: null,
       }),
     });
@@ -224,18 +220,16 @@ describe('/api/events/[eventId]/transition', () => {
       data: expect.objectContaining({
         status: 'APPROVED',
         approved: true,
-        timerPhase: 'WAITING',
-        timerStartedAt: null,
         completedAt: null,
       }),
     });
   });
 
-  it('sorts projects by pitch-like count, assigns positions and allotted times', async () => {
+  it('sorts projects by pitch-like count, assigns positions', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     const now = new Date();
@@ -257,30 +251,24 @@ describe('/api/events/[eventId]/transition', () => {
     // Should have 3 position updates + 1 event phase update = 4 operations
     expect(txArgs).toHaveLength(4);
 
-    // All 3 projects are under 5 total, so threshold is -1 → no top group → all get short allotment
+    // All 3 projects are under 5 total, so there is no top group.
     const updateCalls = prisma.pitchProject.update.mock.calls;
     expect(updateCalls[0][0].data).toEqual(expect.objectContaining({
       position: 1,
       status: 'CURRENT',
       approved: true,
       isTopProject: false,
-      timerPhase: 'WAITING',
-      allottedSec: 180,
-      timerStartedAt: null,
       completedAt: null,
     }));
     expect(updateCalls[1][0].data.status).toBe('APPROVED');
     expect(updateCalls[2][0].data.status).toBe('APPROVED');
-    for (const call of updateCalls) {
-      expect(call[0].data.allottedSec).toBe(180);
-    }
   });
 
-  it('assigns top-group allotted times when 5+ projects', async () => {
+  it('freezes the top group when 5+ projects', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     const now = new Date();
@@ -303,18 +291,16 @@ describe('/api/events/[eventId]/transition', () => {
     // Exactly the first 5 ranked projects are frozen as top projects.
     for (let i = 0; i < 5; i++) {
       expect(updateCalls[i][0].data.isTopProject).toBe(true);
-      expect(updateCalls[i][0].data.allottedSec).toBe(300);
     }
-    // 6th project gets the default times and is not promoted later.
+    // 6th project is not promoted later.
     expect(updateCalls[5][0].data.isTopProject).toBe(false);
-    expect(updateCalls[5][0].data.allottedSec).toBe(180);
   });
 
   it('includes all projects tied at the top-group cutoff', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     const early = new Date('2026-01-01');
@@ -339,7 +325,6 @@ describe('/api/events/[eventId]/transition', () => {
     expect(updateCalls).toHaveLength(7);
     for (const call of updateCalls) {
       expect(call[0].data.isTopProject).toBe(true);
-      expect(call[0].data.allottedSec).toBe(300);
     }
   });
 
@@ -347,7 +332,7 @@ describe('/api/events/[eventId]/transition', () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     const early = new Date('2026-01-01');
@@ -373,7 +358,7 @@ describe('/api/events/[eventId]/transition', () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     prisma.pitchProject.findMany.mockResolvedValue([]);
@@ -391,7 +376,7 @@ describe('/api/events/[eventId]/transition', () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventTimingConfig })
+      .mockResolvedValueOnce({ id: 'e1', phase: 'VOTING', staff: [], ...eventPitchConfig })
       .mockResolvedValueOnce({ id: 'e1', phase: 'PITCHING', projects: [] });
 
     prisma.pitchProject.findMany.mockResolvedValue([]);
@@ -411,7 +396,7 @@ describe('/api/events/[eventId]/transition', () => {
       id: 'e1',
       chapterId: 'chapter-boston',
       staff: [],
-      ...eventTimingConfig,
+      ...eventPitchConfig,
     });
     prisma.pitchProject.findMany.mockResolvedValue([
       {

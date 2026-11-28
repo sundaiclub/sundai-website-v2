@@ -689,7 +689,7 @@ describe('/api/events/[eventId]', () => {
     expect(res.status).toBe(403);
   });
 
-  it('PATCH updates active pitching allotments when timing changes', async () => {
+  it('PATCH updates pitch session settings', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({
       id: 'h-admin',
@@ -719,20 +719,8 @@ describe('/api/events/[eventId]', () => {
           {
             id: 'pitch-1',
             phase: 'PITCHING',
-            topPitchSec: 330,
-            defaultPitchSec: 195,
-            projects: [
-              {
-                id: 'ep-top',
-                isTopProject: true,
-                allottedSec: 330,
-              },
-              {
-                id: 'ep-regular',
-                isTopProject: false,
-                allottedSec: 195,
-              },
-            ],
+            topProjectCount: 3,
+            projects: [],
           },
         ],
         staff: [],
@@ -741,11 +729,9 @@ describe('/api/events/[eventId]', () => {
     prisma.pitchSession.findFirst.mockResolvedValue({
       id: 'pitch-1',
       phase: 'PITCHING',
-      topPitchSec: 300,
-      defaultPitchSec: 180,
+      topProjectCount: 5,
     });
     prisma.pitchSession.update.mockResolvedValue({ id: 'pitch-1' });
-    prisma.pitchProject.updateMany.mockResolvedValue({ count: 1 });
     prisma.$transaction.mockImplementation(
       async (ops: Array<Promise<unknown>>) => Promise.all(ops)
     );
@@ -755,8 +741,7 @@ describe('/api/events/[eventId]', () => {
     });
     request.json = jest.fn().mockResolvedValue({
       title: 'Updated Event',
-      topPitchSec: 330,
-      defaultPitchSec: 195,
+      topProjectCount: 3,
     });
 
     const res = await PATCH_EVENT(
@@ -766,31 +751,14 @@ describe('/api/events/[eventId]', () => {
 
     expect(res.status).toBe(200);
     expect(prisma.$transaction).toHaveBeenCalled();
-    expect(prisma.pitchProject.updateMany).toHaveBeenNthCalledWith(1, {
-      where: {
-        pitchSessionId: 'pitch-1',
-        isTopProject: true,
-        status: { in: ['CURRENT', 'APPROVED'] },
-      },
-      data: {
-        allottedSec: 330,
-      },
-    });
-    expect(prisma.pitchProject.updateMany).toHaveBeenNthCalledWith(2, {
-      where: {
-        pitchSessionId: 'pitch-1',
-        isTopProject: false,
-        status: { in: ['CURRENT', 'APPROVED'] },
-      },
-      data: {
-        allottedSec: 195,
-      },
+    expect(prisma.pitchSession.update).toHaveBeenCalledWith({
+      where: { id: 'pitch-1' },
+      data: { topProjectCount: 3 },
     });
 
     const body = await res.json();
     expect(body.chapter.slug).toBe('boston');
-    expect(body.pitchSessions[0].projects[0].allottedSec).toBe(330);
-    expect(body.pitchSessions[0].projects[1].allottedSec).toBe(195);
+    expect(body.pitchSessions[0].topProjectCount).toBe(3);
     expect(prisma.event.findUnique).toHaveBeenLastCalledWith(
       expect.objectContaining({
         include: expect.objectContaining({ chapter: true }),

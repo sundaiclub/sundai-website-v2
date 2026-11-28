@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto';
 import type { MessageLinkKind, Prisma } from '@prisma/client';
+import { EMAIL_PREFERENCES_PATH } from '@/lib/emailPreferences';
 import { PUBLIC_APP_URL, publicUrl } from '@/lib/siteUrl';
 
 export type MessageLinkSource = {
@@ -48,6 +49,7 @@ export function messageLinkKind(url: string): MessageLinkKind {
   return parsed &&
     (parsed.searchParams.get('tab') === 'preferences' ||
       parsed.hash === '#notification-preferences' ||
+      parsed.pathname.startsWith(EMAIL_PREFERENCES_PATH) ||
       parsed.pathname.includes('/unsubscribe'))
     ? 'PREFERENCES'
     : 'CONTENT';

@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { requireEventPitchAccess } from '@/lib/eventManagementApi';
 
@@ -44,22 +43,15 @@ export async function POST(
     }
 
     if (currentIdx !== -1) {
-      // If the timer is running, stop it before advancing.
-      const current = ordered[currentIdx];
-      const completedData: Prisma.PitchProjectUpdateInput = { status: 'DONE' };
-      if (current.timerPhase === 'RUNNING') {
-        completedData.timerPhase = 'COMPLETED';
-        completedData.completedAt = new Date();
-      }
       await prisma.pitchProject.update({
-        where: { id: current.id },
-        data: completedData,
+        where: { id: ordered[currentIdx].id },
+        data: { status: 'DONE', completedAt: new Date() },
       });
     }
     if (nextIdx !== -1) {
       await prisma.pitchProject.update({
         where: { id: ordered[nextIdx].id },
-        data: { status: 'CURRENT', approved: true, timerPhase: 'WAITING' },
+        data: { status: 'CURRENT', approved: true },
       });
     } else {
       await prisma.pitchSession.update({

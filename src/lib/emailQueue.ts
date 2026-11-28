@@ -8,6 +8,7 @@ import {
   trackableHtmlUrls,
   type MessageLinkSource,
 } from './messageLinks';
+import { personalizePreferenceLinks } from './emailPreferences';
 import { listUnsubscribeHeaders, recipientRefOf } from './messageRecipients';
 import { sesRecipientTags } from './sesEvents';
 
@@ -68,7 +69,17 @@ export async function createEmailBatches(
   messages: QueuedEmail[],
   source: MessageLinkSource = {}
 ) {
-  messages = await trackEmailLinks(db, messages, source);
+  messages = (await trackEmailLinks(db, messages, source)).map(message => {
+    // Tracked links reach the recipient's page through the click redirect.
+    // Untracked copies, such as the text body, link to it directly.
+    const ref = recipientRefOf(message);
+    if (!ref) return message;
+    return {
+      ...message,
+      body: personalizePreferenceLinks(message.body, ref),
+      html: message.html && personalizePreferenceLinks(message.html, ref),
+    };
+  });
   const batches = [];
   for (let offset = 0; offset < messages.length; offset += EMAIL_BATCH_SIZE) {
     batches.push({

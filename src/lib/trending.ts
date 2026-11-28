@@ -1,3 +1,5 @@
+export const TRENDING_LIKE_WINDOW_DAYS = 7;
+
 export type Trendable = {
   likes?: Array<{ hackerId?: string; createdAt?: string | Date }>;
 };

@@ -179,8 +179,7 @@ it('records provider failures once and continues the rest of the batch', async (
 it('rewrites every link per recipient, including preference links', async () => {
   const db = mockDb();
   const eventUrl = 'https://www.sundai.club/events/boston/build?ref=a&b=1';
-  const preferencesUrl =
-    'https://www.sundai.club/chapters/boston?tab=preferences#notification-preferences';
+  const preferencesUrl = 'https://www.sundai.club/email/preferences';
   db.messageLink.findMany.mockResolvedValue([
     { id: 'link-1', url: eventUrl },
     { id: 'link-2', url: preferencesUrl },
@@ -194,7 +193,7 @@ it('rewrites every link per recipient, including preference links', async () => 
     ['recipient-a', 'recipient-b'].map(id => ({
       to: `${id}@example.com`,
       subject: 'Invite',
-      body: 'Join us.',
+      body: `Join us.\n\nUnsubscribe: ${preferencesUrl}`,
       html,
       eventRecipientId: id,
     })),
@@ -230,6 +229,11 @@ it('rewrites every link per recipient, including preference links', async () => 
     'href="https://www.sundai.club/l/link-1?r=recipient-b"'
   );
   expect(saved[0].html).toContain('href="mailto:team@sundai.club"');
+  // The text copy links straight to each recipient's own page.
+  expect(saved[0].body).toBe(
+    'Join us.\n\nUnsubscribe: https://www.sundai.club/email/preferences/event-recipient-a'
+  );
+  expect(saved[1].body).toContain('/email/preferences/event-recipient-b');
 });
 
 it('keeps original links for a test send without a source', async () => {

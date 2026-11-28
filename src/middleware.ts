@@ -20,6 +20,9 @@ export const isPublicRoute = createRouteMatcher([
   '/s/(.*)',
   // One-click unsubscribe from the List-Unsubscribe email header.
   '/api/email/unsubscribe/(.*)',
+  // Email preference links work without sign-in. The token is the credential.
+  '/email/preferences(.*)',
+  '/api/email/preferences/(.*)',
   // Check-in QR images are embedded in emails and load without a session.
   '/api/qr/check-in/(.*)',
   // Judges score with a magic-link token and no Clerk account.

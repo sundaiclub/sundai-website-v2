@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 import { getOrCreateCurrentWeek } from '@/lib/weeks';
+import { TRENDING_LIKE_WINDOW_DAYS } from '@/lib/trending';
 import {
   projectEventAccessWhere,
   projectEventWindowWhere,
@@ -19,6 +20,47 @@ const ignoredDomainTags = (process.env.IGNORE_DOMAIN_TAGS || '')
   .map(tag => tag.trim())
   .filter(tag => tag.length > 0);
 
+type PublicProjectRecord = Prisma.ProjectGetPayload<{
+  select: typeof publicProjectSelect;
+}>;
+
+function serializeProject(project: PublicProjectRecord) {
+  return {
+    ...publicFields(project, publicProjectSelect),
+    likes: project.likes.map(like => ({
+      hackerId: like.hackerId,
+      createdAt: like.createdAt,
+    })),
+    createdAt: project.createdAt.toISOString(),
+    updatedAt: project.updatedAt.toISOString(),
+  };
+}
+
+// Matches the client trending sort: likes in the recent window, newest start
+// date first when the counts are equal.
+async function trendingProjectIds(where: Prisma.ProjectWhereInput) {
+  const now = new Date();
+  const cutoff = new Date(now);
+  cutoff.setDate(now.getDate() - TRENDING_LIKE_WINDOW_DAYS);
+
+  const rows = await prisma.project.findMany({
+    where,
+    select: {
+      id: true,
+      _count: {
+        select: {
+          likes: { where: { createdAt: { gte: cutoff, lte: now } } },
+        },
+      },
+    },
+    orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+  });
+
+  return rows
+    .sort((a, b) => b._count.likes - a._count.likes)
+    .map(row => row.id);
+}
+
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
@@ -26,6 +68,7 @@ export async function GET(req: Request) {
     const limitParam = searchParams.get('limit');
     const offsetParam = searchParams.get('offset');
     const shouldReturnAll = searchParams.get('all') === 'true';
+    const sortByTrending = searchParams.get('sort') === 'trending';
     const limit = Number.parseInt(limitParam || '', 10);
     const offset = Number.parseInt(offsetParam || '', 10);
     const hasPagination =
@@ -68,6 +111,23 @@ export async function GET(req: Request) {
       ],
     };
 
+    if (sortByTrending && hasPagination) {
+      const orderedIds = await trendingProjectIds(projectWhere);
+      const pageIds = orderedIds.slice(safeOffset, safeOffset + safeLimit!);
+      const pageProjects = await prisma.project.findMany({
+        where: { id: { in: pageIds } },
+        select: publicProjectSelect,
+      });
+      const pageIndex = new Map(pageIds.map((id, index) => [id, index]));
+      pageProjects.sort((a, b) => pageIndex.get(a.id)! - pageIndex.get(b.id)!);
+
+      return privateJson({
+        projects: pageProjects.map(serializeProject),
+        hasMore: safeOffset + safeLimit! < orderedIds.length,
+        totalCount: orderedIds.length,
+      });
+    }
+
     const projects = await prisma.project.findMany({
       where: projectWhere,
       select: publicProjectSelect,
@@ -87,15 +147,7 @@ export async function GET(req: Request) {
         : {}),
     });
 
-    const serializedProjects = projects.map(project => ({
-      ...publicFields(project, publicProjectSelect),
-      likes: project.likes.map(like => ({
-        hackerId: like.hackerId,
-        createdAt: like.createdAt,
-      })),
-      createdAt: project.createdAt.toISOString(),
-      updatedAt: project.updatedAt.toISOString(),
-    }));
+    const serializedProjects = projects.map(serializeProject);
 
     if (hasPagination) {
       const totalCount = await prisma.project.count({

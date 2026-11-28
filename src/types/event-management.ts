@@ -61,7 +61,6 @@ export type PitchProjectStatus =
 
 export type PitchProjectVoteValue = 'LIKE' | 'DISLIKE';
 
-export type PitchTimerPhase = 'WAITING' | 'RUNNING' | 'COMPLETED';
 
 interface EventManagementHackerSummary {
   id: EntityId;
