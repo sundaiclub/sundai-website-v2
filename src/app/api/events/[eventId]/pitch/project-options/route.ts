@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
-import { waitingPlaces } from '@/lib/pitchQueueStanding';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,24 +99,12 @@ export async function GET(
         },
         pitchEntries: {
           where: { pitchSessionId: pitchSession.id },
-          select: { id: true, status: true },
+          select: { id: true },
           take: 1,
         },
       },
       orderBy: [{ startDate: 'desc' }, { title: 'asc' }],
     });
-
-    const places =
-      pitchSession.phase === 'PITCHING' &&
-      projects.some(project => project.pitchEntries.length > 0)
-        ? waitingPlaces(
-            await prisma.pitchProject.findMany({
-              where: { pitchSessionId: pitchSession.id },
-              select: { id: true, status: true, position: true },
-            }),
-            pitchSession.phase
-          )
-        : new Map<string, number>();
 
     return NextResponse.json({
       projects: projects.map(project => ({
@@ -126,12 +113,7 @@ export async function GET(
         preview: project.preview,
         startDate: project.startDate,
         eventAdded: project.eventParticipations.length > 0,
-        pitch: project.pitchEntries[0]
-          ? {
-              status: project.pitchEntries[0].status,
-              place: places.get(project.pitchEntries[0].id) ?? null,
-            }
-          : null,
+        pitchAdded: project.pitchEntries.length > 0,
       })),
     });
   } catch (error) {

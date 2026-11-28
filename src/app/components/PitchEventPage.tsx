@@ -16,7 +16,6 @@ import {
 } from '@/lib/datetimeLocal';
 import { defaultVotingEndTime } from '@/lib/eventPitchTiming';
 import { reconcileVoteDeckIds } from '@/lib/votingDeck';
-import { pitchStandingLabel, waitingPlaces } from '@/lib/pitchQueueStanding';
 import type {
   PitchSessionPhase,
   PitchProjectStatus,
@@ -117,14 +116,39 @@ function isViewerProject(ep: PitchProjectEntry, viewerId?: string | null) {
   );
 }
 
-function YoursBadge({ isDarkMode }: { isDarkMode: boolean }) {
-  return (
-    <span
-      className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded ${isDarkMode ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800'}`}
-    >
-      Yours
-    </span>
+function ordinal(n: number) {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
+}
+
+function listPlaces(places: string[]) {
+  if (places.length <= 1) return places.join('');
+  return `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+}
+
+function viewerPitchStatusText(
+  event: EventDetail,
+  viewerId?: string | null
+): string | null {
+  const ordered = [...event.projects].sort((a, b) => a.position - b.position);
+  const own = ordered.filter(ep => isViewerProject(ep, viewerId));
+  if (own.length === 0 || event.phase === 'FINISHED') return null;
+
+  if (event.phase === 'VOTING') {
+    return own.length === 1
+      ? 'Your project is in the pitch queue.'
+      : 'Your projects are in the pitch queue.';
+  }
+
+  if (own.some(ep => ep.status === 'CURRENT')) return 'You are presenting now.';
+  const upcoming = own.filter(
+    ep => ep.status === 'QUEUED' || ep.status === 'APPROVED'
   );
+  if (upcoming.length === 0) return null;
+  return `You are presenting ${listPlaces(
+    upcoming.map(ep => ordinal(ordered.indexOf(ep) + 1))
+  )}.`;
 }
 
 function ViewerPitchStatus({
@@ -136,59 +160,16 @@ function ViewerPitchStatus({
   isDarkMode: boolean;
   viewerId?: string | null;
 }) {
-  const ownEntries = [...event.projects]
-    .filter(ep => isViewerProject(ep, viewerId))
-    .sort((a, b) => a.position - b.position);
-  const places = waitingPlaces(event.projects, event.phase);
-
-  if (ownEntries.length === 0) {
-    if (event.phase === 'FINISHED') return null;
-    return (
-      <p
-        className={`mb-4 rounded-xl border px-4 py-3 ${isDarkMode ? 'border-gray-700 bg-gray-800/70' : 'border-gray-200 bg-white'}`}
-        role="status"
-      >
-        None of your projects are in the pitch queue yet. Use Add Project to
-        join.
-      </p>
-    );
-  }
+  const text = viewerPitchStatusText(event, viewerId);
+  if (!text) return null;
 
   return (
-    <div
-      className={`mb-4 rounded-xl border px-4 py-3 ${isDarkMode ? 'border-emerald-700 bg-emerald-900/30 text-emerald-100' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}
+    <p
+      className={`mb-4 rounded-xl border px-4 py-3 font-semibold ${isDarkMode ? 'border-emerald-700 bg-emerald-900/30 text-emerald-100' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}
       role="status"
     >
-      <p className="font-semibold">
-        {ownEntries.length === 1
-          ? 'Your project is in the pitch queue.'
-          : 'Your projects are in the pitch queue.'}
-        {event.phase === 'VOTING' && (
-          <span className="font-normal">
-            {' '}
-            The pitch order is set when voting ends.
-          </span>
-        )}
-      </p>
-      <ul className="mt-2 grid gap-1">
-        {ownEntries.map(ep => (
-          <li
-            className="flex flex-wrap items-baseline justify-between gap-x-3"
-            key={ep.id}
-          >
-            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
-              {ep.project.title}
-            </span>
-            <span className="text-sm">
-              {pitchStandingLabel({
-                status: ep.status,
-                place: places.get(ep.id) ?? null,
-              })}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+      {text}
+    </p>
   );
 }
 
@@ -933,9 +914,6 @@ function VotingQueuePanel({
                         Top
                       </span>
                     )}
-                    {isViewerProject(ep, userInfo?.id) && (
-                      <YoursBadge isDarkMode={isDarkMode} />
-                    )}
                     {isController && !isTopGroup && (
                       <button
                         onClick={() => delistItem(ep.id)}
@@ -1335,9 +1313,6 @@ function PitchingPhase({
                         <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-600">
                           Top
                         </span>
-                      )}
-                      {isViewerProject(ep, userInfo?.id) && (
-                        <YoursBadge isDarkMode={isDarkMode} />
                       )}
                       {isController && isTopGroup && !isCurrent && (
                         <button

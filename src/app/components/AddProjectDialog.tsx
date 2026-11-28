@@ -5,31 +5,15 @@ import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useManagementClasses } from './ManagementSurface';
-import {
-  isWaitingToPitch,
-  pitchStandingLabel,
-  type PitchQueueStanding,
-} from '@/lib/pitchQueueStanding';
 
-export type PitchProjectOption = {
+type ProjectOption = {
   id: string;
   title: string;
   preview?: string | null;
   startDate: string | Date;
   eventAdded: boolean;
-  pitch: PitchQueueStanding | null;
+  pitchAdded: boolean;
 };
-
-export async function fetchPitchProjectOptions(
-  eventId: string
-): Promise<PitchProjectOption[]> {
-  const response = await fetch(`/api/events/${eventId}/pitch/project-options`);
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(body?.message || 'Unable to load your projects.');
-  }
-  return body.projects || [];
-}
 
 export function AddProjectDialog({
   eventId,
@@ -50,7 +34,7 @@ export function AddProjectDialog({
 }) {
   const router = useRouter();
   const classes = useManagementClasses();
-  const [projects, setProjects] = useState<PitchProjectOption[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -65,7 +49,14 @@ export function AddProjectDialog({
     setLoading(true);
     setError('');
     try {
-      setProjects(await fetchPitchProjectOptions(eventId));
+      const response = await fetch(
+        `/api/events/${eventId}/pitch/project-options`
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.message || 'Unable to load your projects.');
+      }
+      setProjects(body.projects || []);
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -124,14 +115,7 @@ export function AddProjectDialog({
         throw new Error(body?.message || 'Unable to add this project.');
       }
 
-      const addedTitle = projects.find(
-        project => project.id === selectedProjectId
-      )?.title;
-      setMessage(
-        addedTitle
-          ? `Added “${addedTitle}” to the pitch queue.`
-          : 'Added your project to the pitch queue.'
-      );
+      setMessage('Successfully added to the event and pitch queue.');
       setSelectedProjectId('');
       setConflictingEvents([]);
       if (redirectTo) {
@@ -234,14 +218,14 @@ export function AddProjectDialog({
               {filteredProjects.map(project => (
                 <label
                   className={`${classes.subtlePanel} flex items-start gap-3 p-3 ${
-                    project.pitch ? 'opacity-70' : 'cursor-pointer'
+                    project.pitchAdded ? 'opacity-70' : 'cursor-pointer'
                   }`}
                   key={project.id}
                 >
                   <input
                     checked={selectedProjectId === project.id}
                     className="mt-1"
-                    disabled={Boolean(project.pitch)}
+                    disabled={project.pitchAdded}
                     name="project"
                     onChange={() => setSelectedProjectId(project.id)}
                     type="radio"
@@ -252,21 +236,12 @@ export function AddProjectDialog({
                       <span className="truncate font-semibold">
                         {project.title}
                       </span>
-                      {project.pitch && (
-                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
-                          {isWaitingToPitch(project.pitch.status)
-                            ? 'In pitch queue'
-                            : pitchStandingLabel(project.pitch)}
+                      {project.pitchAdded && (
+                        <span className="shrink-0 text-xs font-bold text-emerald-600">
+                          In pitch queue
                         </span>
                       )}
                     </span>
-                    {project.pitch?.place && (
-                      <span
-                        className={`mt-1 block text-xs ${classes.mutedText}`}
-                      >
-                        {pitchStandingLabel(project.pitch)}
-                      </span>
-                    )}
                     {project.preview && (
                       <span
                         className={`block truncate text-xs ${classes.mutedText}`}
@@ -274,7 +249,7 @@ export function AddProjectDialog({
                         {project.preview}
                       </span>
                     )}
-                    {project.eventAdded && !project.pitch && (
+                    {project.eventAdded && !project.pitchAdded && (
                       <span
                         className={`mt-1 block text-xs ${classes.mutedText}`}
                       >

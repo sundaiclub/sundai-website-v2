@@ -500,15 +500,9 @@ function mockSignedIn() {
   });
 }
 
-let mockPitchProjectOptions: unknown[] = [];
-
 function mockEventFetches(event: PublicEventDetail | null) {
   global.fetch = jest.fn((input: RequestInfo | URL) => {
     const url = requestUrl(input);
-
-    if (url.includes('/pitch/project-options')) {
-      return jsonResponse({ projects: mockPitchProjectOptions });
-    }
 
     if (url.includes('/api/events')) {
       if (!event) return jsonResponse({ message: 'Not Found' }, 404);
@@ -1530,64 +1524,11 @@ describe('/events/[chapterSlug]/[eventSlug] public detail page', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /pitch queue/i })
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(
-        /None of your projects are in the pitch queue yet/
-      )
+      await screen.findByRole('heading', { name: /add a project/i })
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: /go to pitch/i })
     ).not.toBeInTheDocument();
-  });
-
-  it('tells attendees which of their projects are already in the pitch queue', async () => {
-    mockSignedIn();
-    const now = Date.now();
-    mockPitchProjectOptions = [
-      {
-        id: 'project-queued',
-        title: 'Queued project',
-        startDate: new Date(now).toISOString(),
-        eventAdded: true,
-        pitch: { status: 'QUEUED', place: 1 },
-      },
-      {
-        id: 'project-other',
-        title: 'Other project',
-        startDate: new Date(now).toISOString(),
-        eventAdded: false,
-        pitch: null,
-      },
-    ];
-
-    try {
-      await renderDetailPage(
-        buildEventDetail({
-          startTime: new Date(now - 60_000).toISOString(),
-          endTime: new Date(now + 60_000).toISOString(),
-          viewerRegistrationStatus: 'APPROVED',
-          viewerRegistration: registrationState('APPROVED'),
-          approvedDetailsVisible: true,
-          pitchSession: { phase: 'PITCHING' },
-        }),
-        'projects'
-      );
-
-      const status = await screen.findByText(
-        'Your project is in the pitch queue.'
-      );
-      expect(status.closest('[role="status"]')).toHaveTextContent(
-        'Queued projectUp next'
-      );
-      expect(screen.queryByText('Other project')).not.toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: 'Add another project' })
-      ).toBeInTheDocument();
-    } finally {
-      mockPitchProjectOptions = [];
-    }
   });
 
   it('hides project entry before the event starts', async () => {
@@ -1604,7 +1545,7 @@ describe('/events/[chapterSlug]/[eventSlug] public detail page', () => {
     );
 
     expect(
-      screen.queryByRole('heading', { name: /pitch queue/i })
+      screen.queryByRole('heading', { name: /add a project/i })
     ).not.toBeInTheDocument();
   });
 
@@ -1622,7 +1563,7 @@ describe('/events/[chapterSlug]/[eventSlug] public detail page', () => {
     );
 
     expect(
-      screen.queryByRole('heading', { name: /pitch queue/i })
+      screen.queryByRole('heading', { name: /add a project/i })
     ).not.toBeInTheDocument();
   });
 
@@ -1640,7 +1581,7 @@ describe('/events/[chapterSlug]/[eventSlug] public detail page', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /pitch queue/i })
+      await screen.findByRole('heading', { name: /add a project/i })
     ).toBeInTheDocument();
   });
 

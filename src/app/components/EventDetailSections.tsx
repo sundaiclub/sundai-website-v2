@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { sanitizeApprovedDetailsJson } from '@/lib/approvedEventDetails';
 import type {
@@ -19,12 +19,7 @@ import { EventApplicationForm } from './EventApplicationForm';
 import { ViewerRegistrationStatusBadge } from './PublicEventCard';
 import ProjectMarkdown from './ProjectMarkdown';
 import { SignInAction } from './SignInAction';
-import {
-  AddProjectDialog,
-  fetchPitchProjectOptions,
-  type PitchProjectOption,
-} from './AddProjectDialog';
-import { pitchStandingLabel } from '@/lib/pitchQueueStanding';
+import { AddProjectDialog } from './AddProjectDialog';
 
 function encodeCalendarDate(value: string | Date) {
   return new Date(value)
@@ -502,36 +497,14 @@ export function EventPitchSection({
     Boolean(event.viewerEventStaffRole) ||
     event.viewerIsSiteAdmin === true;
   const phase = event.pitchSession?.phase;
-  const isVisible = Boolean(
-    event.pitchSession &&
-      phase &&
-      phase !== 'FINISHED' &&
-      isActive &&
-      canAddProject
-  );
-  const [queuedProjects, setQueuedProjects] = useState<
-    PitchProjectOption[] | null
-  >(null);
 
-  const loadQueuedProjects = useCallback(async () => {
-    try {
-      const projects = await fetchPitchProjectOptions(event.id);
-      setQueuedProjects(projects.filter(project => project.pitch));
-    } catch {
-      setQueuedProjects(null);
-    }
-  }, [event.id]);
-
-  useEffect(() => {
-    if (isVisible) void loadQueuedProjects();
-  }, [isVisible, loadQueuedProjects]);
-
-  if (!isVisible) return null;
+  if (!event.pitchSession || !phase || phase === 'FINISHED') return null;
+  if (!isActive || !canAddProject) return null;
 
   return (
     <>
       <ManagementSection
-        title="Pitch queue"
+        title="Add a project"
         description="Add a published project to this event and its pitch queue, or start a new project."
         actions={
           <button
@@ -539,52 +512,20 @@ export function EventPitchSection({
             onClick={() => setDialogOpen(true)}
             type="button"
           >
-            {queuedProjects?.length ? 'Add another project' : 'Add project'}
+            Add project
           </button>
         }
         size="large"
       >
-        {queuedProjects && queuedProjects.length > 0 ? (
-          <div
-            className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-emerald-900"
-            role="status"
-          >
-            <p className="font-semibold">
-              {queuedProjects.length === 1
-                ? 'Your project is in the pitch queue.'
-                : 'Your projects are in the pitch queue.'}
-            </p>
-            <ul className="mt-2 grid gap-1">
-              {queuedProjects.map(project => (
-                <li
-                  className="flex flex-wrap items-baseline justify-between gap-x-3"
-                  key={project.id}
-                >
-                  <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
-                    {project.title}
-                  </span>
-                  <span className="text-sm">
-                    {project.pitch && pitchStandingLabel(project.pitch)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-base leading-7">
-            {queuedProjects
-              ? 'None of your projects are in the pitch queue yet. '
-              : ''}
-            Choose one of your published projects or create a new project for{' '}
-            {event.title}.
-          </p>
-        )}
+        <p className="text-base leading-7">
+          Choose one of your published projects or create a new project for{' '}
+          {event.title}.
+        </p>
       </ManagementSection>
       <AddProjectDialog
         eventId={event.id}
         eventTitle={event.title}
         onClose={() => setDialogOpen(false)}
-        onProjectAdded={loadQueuedProjects}
         open={dialogOpen}
         returnTo={returnTo}
       />

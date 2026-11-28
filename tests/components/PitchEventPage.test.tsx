@@ -164,7 +164,7 @@ describe('PitchEventPage viewer states', () => {
     };
   }
 
-  function pitchingEvent(projects: unknown[]) {
+  function pitchingEvent(projects: unknown[], phase = 'PITCHING') {
     return {
       id: 'evt-1',
       slug: 'demo-night',
@@ -174,13 +174,13 @@ describe('PitchEventPage viewer states', () => {
       timezone: 'America/New_York',
       chapter: { slug: 'boston', timezone: 'America/New_York' },
       canViewPitch: true,
-      pitchPhase: 'PITCHING',
+      pitchPhase: phase,
       staff: [],
       pitchSessions: [
         {
           audienceCanReorder: false,
           votingEndTime: null,
-          phase: 'PITCHING',
+          phase,
           topProjectCount: 0,
           projects,
         },
@@ -188,7 +188,28 @@ describe('PitchEventPage viewer states', () => {
     };
   }
 
-  it("shows the viewer's place in the pitch queue and marks their row", async () => {
+  it('tells the viewer their project is in the queue during voting', async () => {
+    mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () =>
+        pitchingEvent(
+          [
+            pitchEntry('a', 0, 'QUEUED', 'h-other'),
+            pitchEntry('b', 1, 'QUEUED', 'h-viewer'),
+          ],
+          'VOTING'
+        ),
+    });
+
+    render(<PitchEventPage eventId="evt-1" />);
+
+    expect(
+      await screen.findByText('Your project is in the pitch queue.')
+    ).toBeInTheDocument();
+  });
+
+  it('tells the viewer when they present once voting ends', async () => {
     mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -202,16 +223,12 @@ describe('PitchEventPage viewer states', () => {
 
     render(<PitchEventPage eventId="evt-1" />);
 
-    const status = await screen.findByText(
-      'Your project is in the pitch queue.'
-    );
-    expect(status.closest('[role="status"]')).toHaveTextContent(
-      'Project c#2 in line'
-    );
-    expect(screen.getAllByText('Yours')).toHaveLength(1);
+    expect(
+      await screen.findByText('You are presenting 3rd.')
+    ).toBeInTheDocument();
   });
 
-  it('says when none of the viewer projects are queued', async () => {
+  it('shows no banner when none of the viewer projects are queued', async () => {
     mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -222,10 +239,8 @@ describe('PitchEventPage viewer states', () => {
     render(<PitchEventPage eventId="evt-1" />);
 
     expect(
-      await screen.findByText(
-        /None of your projects are in the pitch queue yet/
-      )
+      await screen.findByRole('heading', { level: 1, name: 'Demo Night' })
     ).toBeInTheDocument();
-    expect(screen.queryByText('Yours')).not.toBeInTheDocument();
+    expect(screen.queryByText(/pitch queue\.|You are presenting/)).toBeNull();
   });
 });
