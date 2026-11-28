@@ -283,7 +283,7 @@ export function EventIdeasBoard({
       ) : (
         <div className="overflow-x-auto">
           {/* Sized to stay readable when projected on stage. */}
-          <table className="w-full min-w-[48rem] text-left text-lg leading-snug lg:text-2xl">
+          <table className="w-full min-w-[48rem] text-left text-base leading-snug lg:text-xl">
             <thead
               className={`border-b text-sm uppercase tracking-wide lg:text-base ${classes.mutedText}`}
             >
@@ -313,7 +313,7 @@ export function EventIdeasBoard({
                   <td className="break-words px-4 py-5 text-base font-semibold lg:text-lg">
                     {idea.name}
                   </td>
-                  <td className="px-4 py-5 text-xl font-bold lg:text-3xl">
+                  <td className="px-4 py-5 text-lg font-bold lg:text-2xl">
                     {idea.idea}
                   </td>
                   <td
