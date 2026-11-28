@@ -66,6 +66,11 @@ export async function POST(
           where: { pitchSessionId: pitchSession.id },
           data: { isTopProject: false },
         }),
+        // Nothing is being pitched while voting is open.
+        prisma.pitchProject.updateMany({
+          where: { pitchSessionId: pitchSession.id, status: 'CURRENT' },
+          data: { status: 'QUEUED' },
+        }),
         prisma.pitchSession.update({
           where: { id: pitchSession.id },
           data: { phase: targetPhase },

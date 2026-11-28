@@ -175,7 +175,12 @@ describe('/api/events/[eventId]/transition', () => {
       where: { pitchSessionId: 'ps1' },
       data: { isTopProject: false },
     });
+    expect(prisma.pitchProject.updateMany).toHaveBeenCalledWith({
+      where: { pitchSessionId: 'ps1', status: 'CURRENT' },
+      data: { status: 'QUEUED' },
+    });
     expect(prisma.$transaction).toHaveBeenCalledWith([
+      expect.anything(),
       expect.anything(),
       expect.anything(),
     ]);
