@@ -55,6 +55,8 @@ describe('middleware', () => {
         '/l/(.*)',
         '/s/(.*)',
         '/api/email/unsubscribe/(.*)',
+        '/email/preferences(.*)',
+        '/api/email/preferences/(.*)',
       ])
     );
   });

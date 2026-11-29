@@ -109,8 +109,6 @@ describe('PitchEventPage viewer states', () => {
             votingEndTime: null,
             phase: 'VOTING',
             topProjectCount: 5,
-            topPitchSec: 300,
-            defaultPitchSec: 180,
             projects: [],
           },
         ],
@@ -129,14 +127,8 @@ describe('PitchEventPage viewer states', () => {
     });
     expect(joinMeeting).toHaveClass('px-4', 'py-2', 'text-sm');
     expect(editEvent).toHaveClass('px-4', 'py-2', 'text-sm');
-    expect(eventHeading).toHaveClass(
-      'min-w-0',
-      '[overflow-wrap:anywhere]'
-    );
-    expect(eventHeading.parentElement).toHaveClass(
-      'min-w-0',
-      'lg:col-span-2'
-    );
+    expect(eventHeading).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+    expect(eventHeading.parentElement).toHaveClass('min-w-0', 'lg:col-span-2');
     expect(eventHeading.parentElement?.parentElement).toHaveClass(
       'lg:grid-cols-3',
       'lg:gap-6'
@@ -145,5 +137,110 @@ describe('PitchEventPage viewer states', () => {
       screen.queryByRole('link', { name: 'Demo Night' })
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Voting Open')).not.toBeInTheDocument();
+  });
+  function pitchEntry(
+    id: string,
+    position: number,
+    status: string,
+    launchLeadId: string
+  ) {
+    return {
+      id,
+      position,
+      status,
+      approved: true,
+      isTopProject: false,
+      addedById: launchLeadId,
+      pitchVotes: [],
+      project: {
+        id: `project-${id}`,
+        title: `Project ${id}`,
+        launchLead: { id: launchLeadId, name: 'Lead' },
+        participants: [],
+        techTags: [],
+        domainTags: [],
+        likes: [],
+      },
+    };
+  }
+
+  function pitchingEvent(projects: unknown[], phase = 'PITCHING') {
+    return {
+      id: 'evt-1',
+      slug: 'demo-night',
+      title: 'Demo Night',
+      startTime: '2026-08-30T18:00:00.000Z',
+      endTime: '2026-08-30T21:00:00.000Z',
+      timezone: 'America/New_York',
+      chapter: { slug: 'boston', timezone: 'America/New_York' },
+      canViewPitch: true,
+      pitchPhase: phase,
+      staff: [],
+      pitchSessions: [
+        {
+          audienceCanReorder: false,
+          votingEndTime: null,
+          phase,
+          topProjectCount: 0,
+          projects,
+        },
+      ],
+    };
+  }
+
+  it('tells the viewer their project is in the queue during voting', async () => {
+    mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () =>
+        pitchingEvent(
+          [
+            pitchEntry('a', 0, 'QUEUED', 'h-other'),
+            pitchEntry('b', 1, 'QUEUED', 'h-viewer'),
+          ],
+          'VOTING'
+        ),
+    });
+
+    render(<PitchEventPage eventId="evt-1" />);
+
+    expect(
+      await screen.findByText('Your project is in the pitch queue.')
+    ).toBeInTheDocument();
+  });
+
+  it('tells the viewer when they present once voting ends', async () => {
+    mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () =>
+        pitchingEvent([
+          pitchEntry('a', 0, 'CURRENT', 'h-other'),
+          pitchEntry('b', 1, 'QUEUED', 'h-other'),
+          pitchEntry('c', 2, 'QUEUED', 'h-viewer'),
+        ]),
+    });
+
+    render(<PitchEventPage eventId="evt-1" />);
+
+    expect(
+      await screen.findByText('You are presenting 3rd.')
+    ).toBeInTheDocument();
+  });
+
+  it('shows no banner when none of the viewer projects are queued', async () => {
+    mockUseUser.mockReturnValue({ isLoaded: true, isSignedIn: true });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () =>
+        pitchingEvent([pitchEntry('a', 0, 'QUEUED', 'h-other')]),
+    });
+
+    render(<PitchEventPage eventId="evt-1" />);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Demo Night' })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/pitch queue\.|You are presenting/)).toBeNull();
   });
 });

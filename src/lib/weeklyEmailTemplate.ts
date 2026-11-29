@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { emailPreferencesUrl } from '@/lib/emailPreferences';
 import { formatEventSchedule } from '@/lib/eventDateTime';
 import { normalizeProjectMarkdown } from '@/lib/markdown';
 import { publicUrl } from '@/lib/siteUrl';
@@ -29,10 +30,7 @@ export function renderWeeklyEmail(
   );
   const projectUrl = (id: string) =>
     publicUrl(`/projects/${encodeURIComponent(id)}`);
-  const preferencesUrl = (slug: string) =>
-    publicUrl(
-      `/chapters/${encodeURIComponent(slug)}?tab=preferences#notification-preferences`
-    );
+  const preferencesUrl = emailPreferencesUrl();
   const body = [
     greeting,
     draft.body,
@@ -55,10 +53,7 @@ export function renderWeeklyEmail(
         ]
       : []),
     'Sundai',
-    'Manage chapter email preferences:',
-    ...chapters.map(
-      chapter => `${chapter.name}: ${preferencesUrl(chapter.slug)}`
-    ),
+    `Manage email preferences or unsubscribe: ${preferencesUrl}`,
   ].join('\n\n');
 
   const escape = (value: string) =>
@@ -187,8 +182,8 @@ export function renderWeeklyEmail(
           ${projectsHtml}
         </td></tr>
         <tr><td class="email-padding" style="padding:24px 32px;background-color:#0e1020;border:1px solid #25283a;border-top:0;font-family:'Courier New',Courier,monospace;font-size:11px;line-height:1.7;color:#9ca3af">
-          <p style="margin:0 0 10px">You received this email because you enabled chapter email notifications. Manage your preferences or unsubscribe:</p>
-          ${chapters.map(chapter => '<p style="margin:0 0 8px">' + link(preferencesUrl(chapter.slug), chapter.name) + '</p>').join('')}
+          <p style="margin:0 0 10px">You received this email because you enabled chapter email notifications.</p>
+          <p style="margin:0">${link(preferencesUrl, 'Manage email preferences or unsubscribe')}</p>
         </td></tr>
       </table>
     </td></tr>

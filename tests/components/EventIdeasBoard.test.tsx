@@ -62,7 +62,7 @@ describe('EventIdeasBoard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add idea' }));
 
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(
+    expect(screen.getByRole('textbox', { name: 'Your name' })).toHaveValue(
       'Ada Lovelace'
     );
   });
@@ -85,7 +85,7 @@ describe('EventIdeasBoard', () => {
     const submit = within(dialog).getByRole('button', { name: 'Add idea' });
     expect(submit).toBeDisabled();
 
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Your name' }), {
       target: { value: 'Ada' },
     });
     expect(submit).toBeDisabled();
@@ -173,7 +173,7 @@ describe('EventIdeasBoard', () => {
       screen.getByRole('button', { name: 'Edit Compiler for plants' })
     );
     const dialog = screen.getByRole('dialog', { name: 'Edit your idea' });
-    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue(
+    expect(within(dialog).getByRole('textbox', { name: 'Your name' })).toHaveValue(
       'Grace'
     );
     expect(

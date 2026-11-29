@@ -64,7 +64,7 @@ describe('/api/events/[eventId]/advance', () => {
       });
 
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'QUEUED', timerPhase: 'WAITING' },
+      { id: 'ep1', position: 1, status: 'QUEUED' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
 
@@ -90,7 +90,7 @@ describe('/api/events/[eventId]/advance', () => {
       });
 
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'QUEUED', timerPhase: 'WAITING' },
+      { id: 'ep1', position: 1, status: 'QUEUED' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
 
@@ -116,7 +116,7 @@ describe('/api/events/[eventId]/advance', () => {
       });
 
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'QUEUED', timerPhase: 'WAITING' },
+      { id: 'ep1', position: 1, status: 'QUEUED' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
 
@@ -144,7 +144,7 @@ describe('/api/events/[eventId]/advance', () => {
       });
 
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'CURRENT', timerPhase: 'COMPLETED' },
+      { id: 'ep1', position: 1, status: 'CURRENT' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
     prisma.pitchSession.update.mockResolvedValue({});
@@ -158,7 +158,7 @@ describe('/api/events/[eventId]/advance', () => {
     });
   });
 
-  it('auto-completes a running timer when advancing', async () => {
+  it('marks the current project done when advancing', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({ id: 'h-admin', role: 'SITE_ADMIN' });
     prisma.event.findUnique
@@ -175,8 +175,8 @@ describe('/api/events/[eventId]/advance', () => {
       });
 
     prisma.pitchProject.findMany.mockResolvedValue([
-      { id: 'ep1', position: 1, status: 'CURRENT', timerPhase: 'RUNNING', timerStartedAt: new Date() },
-      { id: 'ep2', position: 2, status: 'QUEUED', timerPhase: 'WAITING' },
+      { id: 'ep1', position: 1, status: 'CURRENT' },
+      { id: 'ep2', position: 2, status: 'QUEUED' },
     ]);
     prisma.pitchProject.update.mockResolvedValue({});
 
@@ -184,14 +184,13 @@ describe('/api/events/[eventId]/advance', () => {
     const res = await POST_ADVANCE(request as any, { params: { eventId: 'e1' } } as any);
     expect(res.status).toBe(200);
 
-    // Current project should be marked DONE with a completed timer.
-    const doneCall = prisma.pitchProject.update.mock.calls[0];
-    expect(doneCall[0].data.status).toBe('DONE');
-    expect(doneCall[0].data.timerPhase).toBe('COMPLETED');
-    expect(doneCall[0].data.completedAt).toBeDefined();
-    // Next project should be set to CURRENT with a waiting timer.
-    const nextCall = prisma.pitchProject.update.mock.calls[1];
-    expect(nextCall[0].data.status).toBe('CURRENT');
-    expect(nextCall[0].data.timerPhase).toBe('WAITING');
+    expect(prisma.pitchProject.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 'ep1' },
+      data: { status: 'DONE', completedAt: expect.any(Date) },
+    });
+    expect(prisma.pitchProject.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 'ep2' },
+      data: { status: 'CURRENT', approved: true },
+    });
   });
 });

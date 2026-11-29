@@ -196,17 +196,19 @@ describe('one-click unsubscribe', () => {
     expect(disableRecipientEmail).not.toHaveBeenCalled();
   });
 
-  it('never unsubscribes on GET, which link scanners send', async () => {
-    (
-      prisma.eventCommunicationRecipient.findUnique as jest.Mock
-    ).mockResolvedValue({
-      communication: { event: { chapter: { slug: 'boston' } } },
-    });
+  it('opens the sign-in-free preferences page on GET and never unsubscribes', async () => {
     const response = await openUnsubscribe({} as Request, context(token));
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(
-      'https://www.sundai.club/chapters/boston?tab=preferences#notification-preferences'
+      `https://www.sundai.club/email/preferences/${token}`
     );
     expect(disableRecipientEmail).not.toHaveBeenCalled();
+  });
+
+  it('sends an invalid token to the general preferences page', async () => {
+    const response = await openUnsubscribe({} as Request, context('nope'));
+    expect(response.headers.get('location')).toBe(
+      'https://www.sundai.club/email/preferences'
+    );
   });
 });

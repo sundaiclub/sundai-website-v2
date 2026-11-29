@@ -1,3 +1,7 @@
+import {
+  emailPreferencesUrl,
+  recipientPreferencesUrl,
+} from '@/lib/emailPreferences';
 import prisma from '@/lib/prisma';
 import { isUuid } from '@/lib/messageRecipients';
 import { publicUrl } from '@/lib/siteUrl';
@@ -64,8 +68,39 @@ async function findTarget(
   return link ? { link, recipientId: target.recipientId } : null;
 }
 
+type FoundLink = NonNullable<Awaited<ReturnType<typeof findTarget>>>;
+
+// The recipient row of the message this link belongs to.
+async function findRecipient(found: FoundLink, db: typeof prisma) {
+  const { link, recipientId } = found;
+  if (!isUuid(recipientId)) return null;
+  if (link.eventCommunicationId) {
+    const row = await db.eventCommunicationRecipient.findFirst({
+      where: { id: recipientId, communicationId: link.eventCommunicationId },
+      select: { id: true, attemptedAt: true },
+    });
+    return row
+      ? { ref: { kind: 'event' as const, id: row.id }, sentAt: row.attemptedAt }
+      : null;
+  }
+  if (link.weeklyEmailId) {
+    const row = await db.weeklyEmailRecipient.findFirst({
+      where: { id: recipientId, weeklyEmailId: link.weeklyEmailId },
+      select: { id: true, attemptedAt: true },
+    });
+    return row
+      ? {
+          ref: { kind: 'weekly' as const, id: row.id },
+          sentAt: row.attemptedAt,
+        }
+      : null;
+  }
+  return null;
+}
+
 // Saves one click and returns the stored destination. Only stored URLs are
-// redirect targets, so the routes cannot be used as an open redirect.
+// redirect targets, so the routes cannot be used as an open redirect. The
+// shared preferences link goes to the recipient's own preferences page.
 export async function recordLinkClick(
   target: LinkTarget | { code: string },
   userAgent: string | null,
@@ -75,39 +110,17 @@ export async function recordLinkClick(
   if (!found) return null;
   const { link } = found;
   const channel = link.eventCommunication?.channel ?? 'EMAIL';
+  let recipient: Awaited<ReturnType<typeof findRecipient>> = null;
 
   try {
+    recipient = await findRecipient(found, db);
     await db.$transaction(async tx => {
       const clickedAt = new Date();
-      let recipient:
-        | { eventRecipientId: string; sentAt: Date | null }
-        | { weeklyRecipientId: string; sentAt: Date | null }
-        | null = null;
-      if (isUuid(found.recipientId)) {
-        if (link.eventCommunicationId) {
-          const row = await tx.eventCommunicationRecipient.findFirst({
-            where: {
-              id: found.recipientId,
-              communicationId: link.eventCommunicationId,
-            },
-            select: { id: true, attemptedAt: true },
-          });
-          if (row)
-            recipient = { eventRecipientId: row.id, sentAt: row.attemptedAt };
-        } else if (link.weeklyEmailId) {
-          const row = await tx.weeklyEmailRecipient.findFirst({
-            where: { id: found.recipientId, weeklyEmailId: link.weeklyEmailId },
-            select: { id: true, attemptedAt: true },
-          });
-          if (row)
-            recipient = { weeklyRecipientId: row.id, sentAt: row.attemptedAt };
-        }
-      }
-      const recipientWhere = recipient
-        ? 'eventRecipientId' in recipient
-          ? { eventRecipientId: recipient.eventRecipientId }
-          : { weeklyRecipientId: recipient.weeklyRecipientId }
-        : {};
+      const recipientWhere = !recipient
+        ? {}
+        : recipient.ref.kind === 'event'
+          ? { eventRecipientId: recipient.ref.id }
+          : { weeklyRecipientId: recipient.ref.id };
       let botReason = classifyLinkClick({
         userAgent,
         channel,
@@ -142,7 +155,9 @@ export async function recordLinkClick(
     // A failed count never stops the reader from reaching the link.
     console.error('[MESSAGE_LINK_CLICK]', error);
   }
-  return link.url;
+  return recipient && link.url === emailPreferencesUrl()
+    ? recipientPreferencesUrl(recipient.ref)
+    : link.url;
 }
 
 export const trackedRedirect = (url: string | null) =>

@@ -107,11 +107,8 @@ export function projectEventWorkspacePitchProject(
       : null,
     pitch: entry
       ? {
-          phase: entry.timerPhase,
           sessionPhase: entry.pitchSession.phase,
-          startedAt: entry.timerStartedAt ?? null,
           completedAt: entry.completedAt ?? null,
-          allottedSec: entry.allottedSec ?? null,
           isTopProject: entry.isTopProject,
           votes: { likes, dislikes, total: likes + dislikes },
         }

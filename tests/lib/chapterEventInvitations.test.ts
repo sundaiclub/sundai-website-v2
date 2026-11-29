@@ -47,9 +47,12 @@ describe('chapter event invitation content', () => {
     );
 
     expect(result.text).toContain(
-      '/chapters/boston?tab=preferences#notification-preferences'
+      'Manage notification preferences or unsubscribe: https://www.sundai.club/email/preferences'
     );
     expect(result.html).toMatch(/view event \+ rsvp/i);
+    expect(result.html).toContain(
+      'href="https://www.sundai.club/email/preferences"'
+    );
     expect(result.html).toContain(
       'Manage notification preferences or unsubscribe'
     );
@@ -67,7 +70,7 @@ describe('chapter event invitation content', () => {
     expect(result.sms).toContain('\n\nUnsubscribe:');
     expect(result.sms).toContain('Unsubscribe:');
     expect(result.sms).toContain(
-      '/chapters/boston?tab=preferences#notification-preferences'
+      'Unsubscribe: https://www.sundai.club/email/preferences'
     );
     expect(result.sms).not.toMatch(/hacker club|build\. share\. repeat\./i);
   });

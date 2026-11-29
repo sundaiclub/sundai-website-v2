@@ -21,7 +21,6 @@ import type {
   PitchProjectStatus,
   PitchProjectVoteValue,
   EventStaffRole,
-  PitchTimerPhase,
 } from '@/types/event-management';
 
 type PitchProjectEntry = {
@@ -32,10 +31,6 @@ type PitchProjectEntry = {
   isTopProject: boolean;
   addedById: string;
   project: Project;
-  timerPhase: PitchTimerPhase;
-  timerStartedAt: string | null;
-  completedAt: string | null;
-  allottedSec: number | null;
   pitchVotes: Array<{
     hackerId: string;
     value: PitchProjectVoteValue;
@@ -56,8 +51,6 @@ type EventDetail = {
   votingEndTime?: string | null;
   phase: PitchSessionPhase;
   topProjectCount: number;
-  topPitchSec: number;
-  defaultPitchSec: number;
   staff: Array<{
     id: string;
     role: EventStaffRole;
@@ -72,8 +65,6 @@ type EventPitchResponse = Omit<
   | 'votingEndTime'
   | 'phase'
   | 'topProjectCount'
-  | 'topPitchSec'
-  | 'defaultPitchSec'
   | 'projects'
 > & {
   canViewPitch?: boolean;
@@ -87,8 +78,6 @@ type EventPitchResponse = Omit<
       | 'votingEndTime'
       | 'phase'
       | 'topProjectCount'
-      | 'topPitchSec'
-      | 'defaultPitchSec'
       | 'projects'
     >
   >;
@@ -106,8 +95,6 @@ function toEventDetail(data: EventPitchResponse): EventDetail {
     votingEndTime: pitchSession.votingEndTime,
     phase: pitchSession.phase,
     topProjectCount: pitchSession.topProjectCount,
-    topPitchSec: pitchSession.topPitchSec,
-    defaultPitchSec: pitchSession.defaultPitchSec,
     projects: pitchSession.projects,
   };
 }
@@ -119,6 +106,71 @@ async function fetchEventDetail(eventId: string): Promise<EventDetail> {
   }
 
   return toEventDetail((await res.json()) as EventPitchResponse);
+}
+
+function isViewerProject(ep: PitchProjectEntry, viewerId?: string | null) {
+  if (!viewerId) return false;
+  return (
+    ep.project.launchLead.id === viewerId ||
+    ep.project.participants.some(member => member.hacker.id === viewerId)
+  );
+}
+
+function ordinal(n: number) {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
+}
+
+function listPlaces(places: string[]) {
+  if (places.length <= 1) return places.join('');
+  return `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+}
+
+function viewerPitchStatusText(
+  event: EventDetail,
+  viewerId?: string | null
+): string | null {
+  const ordered = [...event.projects].sort((a, b) => a.position - b.position);
+  const own = ordered.filter(ep => isViewerProject(ep, viewerId));
+  if (own.length === 0 || event.phase === 'FINISHED') return null;
+
+  if (event.phase === 'VOTING') {
+    return own.length === 1
+      ? 'Your project is in the pitch queue.'
+      : 'Your projects are in the pitch queue.';
+  }
+
+  if (own.some(ep => ep.status === 'CURRENT')) return 'You are presenting now.';
+  const upcoming = own.filter(
+    ep => ep.status === 'QUEUED' || ep.status === 'APPROVED'
+  );
+  if (upcoming.length === 0) return null;
+  return `You are presenting ${listPlaces(
+    upcoming.map(ep => ordinal(ordered.indexOf(ep) + 1))
+  )}.`;
+}
+
+function ViewerPitchStatus({
+  event,
+  isDarkMode,
+  viewerId,
+}: {
+  event: EventDetail;
+  isDarkMode: boolean;
+  viewerId?: string | null;
+}) {
+  const text = viewerPitchStatusText(event, viewerId);
+  if (!text) return null;
+
+  return (
+    <p
+      className={`mb-4 rounded-xl border px-4 py-3 font-semibold ${isDarkMode ? 'border-emerald-700 bg-emerald-900/30 text-emerald-100' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}
+      role="status"
+    >
+      {text}
+    </p>
+  );
 }
 
 function getPitchLikeCount(ep: PitchProjectEntry) {
@@ -897,204 +949,6 @@ function VotingQueuePanel({
   );
 }
 
-// Timer helpers
-function formatTime(seconds: number): string {
-  const mins = Math.floor(Math.abs(seconds) / 60);
-  const secs = Math.floor(Math.abs(seconds) % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-function TimerDisplay({
-  startedAt,
-  allottedSec,
-  isDarkMode,
-  label,
-}: {
-  startedAt: string;
-  allottedSec: number;
-  isDarkMode: boolean;
-  label: string;
-}) {
-  const [elapsed, setElapsed] = useState(0);
-
-  useEffect(() => {
-    const start = new Date(startedAt).getTime();
-    const tick = () => setElapsed((Date.now() - start) / 1000);
-    tick();
-    const id = setInterval(tick, 100);
-    return () => clearInterval(id);
-  }, [startedAt]);
-
-  const overtime = Math.max(0, elapsed - allottedSec);
-  const isOver = overtime > 0;
-  const remaining = Math.max(0, allottedSec - elapsed);
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <span className="text-xs uppercase tracking-wider opacity-70">
-        {label}
-      </span>
-      <div
-        className={`text-4xl font-mono font-bold tabular-nums ${isOver ? 'text-red-500' : isDarkMode ? 'text-white' : 'text-gray-900'}`}
-      >
-        {isOver ? formatTime(elapsed) : formatTime(remaining)}
-      </div>
-      <div className="flex items-center gap-3 text-sm">
-        <span className="opacity-60">Allotted: {formatTime(allottedSec)}</span>
-        {isOver && (
-          <span className="text-red-500 font-semibold">
-            +{formatTime(overtime)} over
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function CompletedTimerSummary({
-  ep,
-  isDarkMode,
-}: {
-  ep: PitchProjectEntry;
-  isDarkMode: boolean;
-}) {
-  if (!ep.timerStartedAt) return null;
-
-  const start = new Date(ep.timerStartedAt).getTime();
-  const end = ep.completedAt ? new Date(ep.completedAt).getTime() : null;
-  const duration = end ? (end - start) / 1000 : null;
-  const allotted = ep.allottedSec ?? 0;
-
-  return (
-    <div
-      className={`flex gap-4 text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}
-    >
-      {duration != null && (
-        <span className={duration > allotted ? 'text-red-400' : ''}>
-          Total: {formatTime(duration)}/{formatTime(allotted)}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function PitchTimer({
-  currentItem,
-  eventId,
-  isController,
-  isDarkMode,
-  onUpdate,
-}: {
-  currentItem: PitchProjectEntry;
-  eventId: string;
-  isController: boolean;
-  isDarkMode: boolean;
-  onUpdate: () => void;
-}) {
-  const [acting, setActing] = useState(false);
-
-  const timerAction = async (action: string) => {
-    setActing(true);
-    try {
-      const res = await fetch(`/api/events/${eventId}/pitch/timer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, pitchProjectId: currentItem.id }),
-      });
-      if (res.ok) {
-        if (action === 'stop') {
-          await fetch(`/api/events/${eventId}/pitch/advance`, {
-            method: 'POST',
-          });
-        }
-        onUpdate();
-      }
-    } finally {
-      setActing(false);
-    }
-  };
-
-  const phase = currentItem.timerPhase;
-  return (
-    <div
-      className={`rounded-xl p-5 shadow ${isDarkMode ? 'bg-gray-800' : 'bg-white'}`}
-    >
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="font-semibold">Timer</h3>
-        <span
-          className={`text-xs uppercase tracking-wider px-2 py-1 rounded-full font-semibold ${
-            phase === 'WAITING'
-              ? 'bg-gray-200 text-gray-600'
-              : phase === 'RUNNING'
-                ? 'bg-indigo-100 text-indigo-700'
-                : 'bg-gray-200 text-gray-600'
-          }`}
-        >
-          {phase === 'WAITING'
-            ? 'Ready'
-            : phase === 'RUNNING'
-              ? 'Running'
-              : 'Done'}
-        </span>
-      </div>
-
-      <div
-        className={
-          isController
-            ? 'flex items-center justify-between gap-4'
-            : 'flex flex-col items-center gap-4'
-        }
-      >
-        {phase === 'WAITING' && (
-          <>
-            <div
-              className={
-                isController ? 'text-base' : 'text-center opacity-70 text-sm'
-              }
-            >
-              Total time: {formatTime(currentItem.allottedSec ?? 0)}
-            </div>
-            {isController && (
-              <button
-                disabled={acting}
-                onClick={() => timerAction('start')}
-                className={`px-4 py-2 rounded text-white text-sm font-semibold transition duration-300 shrink-0 ${acting ? 'bg-gray-400' : 'bg-indigo-600 hover:bg-indigo-700'}`}
-              >
-                {acting ? 'Starting...' : 'Start'}
-              </button>
-            )}
-          </>
-        )}
-
-        {phase === 'RUNNING' && currentItem.timerStartedAt && (
-          <>
-            <TimerDisplay
-              startedAt={currentItem.timerStartedAt}
-              allottedSec={currentItem.allottedSec ?? 180}
-              isDarkMode={isDarkMode}
-              label="Pitch"
-            />
-            {isController && (
-              <div className="flex gap-2 shrink-0">
-                <button
-                  disabled={acting}
-                  onClick={() => timerAction('stop')}
-                  className={`px-4 py-2 rounded text-white text-sm font-semibold transition duration-300 ${acting ? 'bg-gray-400' : 'bg-indigo-600 hover:bg-indigo-700'}`}
-                >
-                  {acting ? 'Stopping...' : 'Stop'}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-
-        {phase === 'COMPLETED' && (
-          <CompletedTimerSummary ep={currentItem} isDarkMode={isDarkMode} />
-        )}
-      </div>
-    </div>
-  );
-}
-
 // Pitching phase
 function PitchingPhase({
   event,
@@ -1305,19 +1159,6 @@ function PitchingPhase({
         <h2 className="font-semibold mb-3">Current project</h2>
         {currentItem ? (
           <div className="max-w-5xl space-y-4">
-            <PitchTimer
-              currentItem={currentItem}
-              eventId={event.id}
-              isController={isController}
-              isDarkMode={isDarkMode}
-              onUpdate={async () => {
-                const res = await fetch(`/api/events/${event.id}`);
-                if (res.ok)
-                  setEvent(
-                    toEventDetail((await res.json()) as EventPitchResponse)
-                  );
-              }}
-            />
             <ProjectCard
               project={currentItem.project}
               userInfo={userInfo}
@@ -1668,8 +1509,6 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
   const [phaseTransitioning, setPhaseTransitioning] =
     useState<PitchSessionPhase | null>(null);
   const [editTopProjectCount, setEditTopProjectCount] = useState(5);
-  const [editTopPitchSec, setEditTopPitchSec] = useState(300);
-  const [editDefaultPitchSec, setEditDefaultPitchSec] = useState(180);
 
   const [showJoin, setShowJoin] = useState(false);
 
@@ -1755,8 +1594,6 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
       (event.staff || []).filter(m => m.role === 'MC').map(m => m.hacker.id)
     );
     setEditTopProjectCount(event.topProjectCount);
-    setEditTopPitchSec(event.topPitchSec);
-    setEditDefaultPitchSec(event.defaultPitchSec);
     setMcSearch('');
     try {
       const res = await fetch('/api/hackers');
@@ -1781,8 +1618,6 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
           votingEndTime: serializeDateTimeLocalValue(editVotingEndTime),
           mcIds: editMcIds,
           topProjectCount: editTopProjectCount,
-          topPitchSec: editTopPitchSec,
-          defaultPitchSec: editDefaultPitchSec,
         }),
       });
       if (!res.ok) {
@@ -1899,6 +1734,12 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
             </div>
           </div>
 
+          <ViewerPitchStatus
+            event={event}
+            isDarkMode={isDarkMode}
+            viewerId={userInfo?.id}
+          />
+
           {event.phase === 'VOTING' ? (
             <VotingPhase
               event={event}
@@ -2000,43 +1841,6 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
                 }
                 className={`w-full px-3 py-2 rounded-md mb-3 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
               />
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">
-                    Top Project Total Time (sec)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10}
-                    value={editTopPitchSec}
-                    onChange={e =>
-                      setEditTopPitchSec(
-                        Math.max(0, parseInt(e.target.value) || 0)
-                      )
-                    }
-                    className={`w-full px-3 py-2 rounded-md ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">
-                    Regular Project Total Time (sec)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10}
-                    value={editDefaultPitchSec}
-                    onChange={e =>
-                      setEditDefaultPitchSec(
-                        Math.max(0, parseInt(e.target.value) || 0)
-                      )
-                    }
-                    className={`w-full px-3 py-2 rounded-md ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-                  />
-                </div>
-              </div>
             </div>
 
             <label className="block text-sm font-medium mb-1">MCs</label>

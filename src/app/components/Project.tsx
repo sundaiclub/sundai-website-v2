@@ -35,6 +35,7 @@ function sortProjectsByStartDate(projects: Project[]) {
   });
 }
 
+// Paginated pages arrive in trending order, so only a full list is re-sorted.
 function normalizeProjectsResponse(data: ProjectsApiResponse) {
   if (Array.isArray(data)) {
     return {
@@ -45,7 +46,7 @@ function normalizeProjectsResponse(data: ProjectsApiResponse) {
   }
 
   return {
-    projects: sortProjectsByStartDate(data.projects),
+    projects: data.projects,
     hasMore: data.hasMore,
     totalCount: data.totalCount ?? data.projects.length,
   };
@@ -475,6 +476,7 @@ export default function ProjectGrid({
       if (options?.all) {
         params.set("all", "true");
       } else if (enablePagination) {
+        params.set("sort", "trending");
         params.set("limit", String(options?.limit ?? PROJECTS_PAGE_SIZE));
         params.set("offset", String(options?.offset ?? 0));
       }
@@ -594,11 +596,11 @@ export default function ProjectGrid({
       const normalized = normalizeProjectsResponse(data);
 
       setProjects((currentProjects) => {
-        const projectMap = new Map(currentProjects.map((project) => [project.id, project]));
-        normalized.projects.forEach((project) => {
-          projectMap.set(project.id, project);
-        });
-        return sortProjectsByStartDate(Array.from(projectMap.values()));
+        const loadedIds = new Set(currentProjects.map((project) => project.id));
+        return [
+          ...currentProjects,
+          ...normalized.projects.filter((project) => !loadedIds.has(project.id)),
+        ];
       });
       setTotalProjectCount(normalized.totalCount);
       setHasMoreProjects(normalized.hasMore);

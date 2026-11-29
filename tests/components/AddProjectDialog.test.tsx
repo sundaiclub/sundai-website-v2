@@ -118,7 +118,7 @@ describe('AddProjectDialog', () => {
     expect(screen.getByRole('dialog').firstElementChild).toHaveClass(
       '!bg-gray-900'
     );
-    expect(await screen.findByText('Already added')).toBeInTheDocument();
+    expect(await screen.findByText('In pitch queue')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: /event only/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }));

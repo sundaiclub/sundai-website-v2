@@ -1,3 +1,4 @@
+import { emailPreferencesUrl } from '@/lib/emailPreferences';
 import { formatEventSchedule } from '@/lib/eventDateTime';
 import { publicUrl } from '@/lib/siteUrl';
 
@@ -28,9 +29,7 @@ function invitationUrls(event: ChapterEventInvitationContext) {
     eventUrl: publicUrl(
       `/events/${chapterSlug}/${encodeURIComponent(event.slug)}`
     ),
-    preferencesUrl: publicUrl(
-      `/chapters/${chapterSlug}?tab=preferences#notification-preferences`
-    ),
+    preferencesUrl: emailPreferencesUrl(),
   };
 }
 
@@ -57,7 +56,7 @@ export function chapterEventInvitationDelivery(
 ) {
   const { eventUrl, preferencesUrl } = invitationUrls(event);
   const brandImageUrl = publicUrl('/images/sundai-social-card.png');
-  const text = `${body.trim()}\n\nView event and RSVP: ${eventUrl}\n\nManage chapter notification preferences or unsubscribe: ${preferencesUrl}`;
+  const text = `${body.trim()}\n\nView event and RSVP: ${eventUrl}\n\nManage notification preferences or unsubscribe: ${preferencesUrl}`;
   const paragraphs = body
     .trim()
     .split(/\n{2,}/)

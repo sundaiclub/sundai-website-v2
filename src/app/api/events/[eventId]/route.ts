@@ -363,8 +363,6 @@ export async function PATCH(
       mcIds,
       votingEndTime,
       topProjectCount,
-      topPitchSec,
-      defaultPitchSec,
     } = body;
 
     const canAdminister = await canManageChapterSettings(
@@ -493,11 +491,8 @@ export async function PATCH(
       );
     }
 
-    const timingConfigChanged =
-      votingEndTime !== undefined ||
-      topProjectCount !== undefined ||
-      topPitchSec !== undefined ||
-      defaultPitchSec !== undefined;
+    const pitchConfigChanged =
+      votingEndTime !== undefined || topProjectCount !== undefined;
 
     const eventUpdate = prisma.event.update({
       where: { id: params.eventId },
@@ -588,57 +583,25 @@ export async function PATCH(
       },
     });
 
-    const pitchSession = timingConfigChanged
+    const pitchSession = pitchConfigChanged
       ? await prisma.pitchSession.findFirst({
           where: { eventId: params.eventId },
         })
       : null;
 
-    if (timingConfigChanged && pitchSession) {
-      const nextTopPitchSec = topPitchSec ?? pitchSession.topPitchSec;
-      const nextDefaultPitchSec =
-        defaultPitchSec ?? pitchSession.defaultPitchSec;
-
-      const pitchSessionUpdate = prisma.pitchSession.update({
-        where: { id: pitchSession.id },
-        data: {
-          ...(votingEndTime !== undefined && {
-            votingEndTime: parsedVotingEndTime,
-          }),
-          ...(topProjectCount !== undefined && { topProjectCount }),
-          ...(topPitchSec !== undefined && { topPitchSec }),
-          ...(defaultPitchSec !== undefined && { defaultPitchSec }),
-        },
-      });
-
-      if (pitchSession.phase === 'PITCHING') {
-        await prisma.$transaction([
-          eventUpdate,
-          pitchSessionUpdate,
-          prisma.pitchProject.updateMany({
-            where: {
-              pitchSessionId: pitchSession.id,
-              isTopProject: true,
-              status: { in: ['CURRENT', 'APPROVED'] },
-            },
-            data: {
-              allottedSec: nextTopPitchSec,
-            },
-          }),
-          prisma.pitchProject.updateMany({
-            where: {
-              pitchSessionId: pitchSession.id,
-              isTopProject: false,
-              status: { in: ['CURRENT', 'APPROVED'] },
-            },
-            data: {
-              allottedSec: nextDefaultPitchSec,
-            },
-          }),
-        ]);
-      } else {
-        await prisma.$transaction([eventUpdate, pitchSessionUpdate]);
-      }
+    if (pitchSession) {
+      await prisma.$transaction([
+        eventUpdate,
+        prisma.pitchSession.update({
+          where: { id: pitchSession.id },
+          data: {
+            ...(votingEndTime !== undefined && {
+              votingEndTime: parsedVotingEndTime,
+            }),
+            ...(topProjectCount !== undefined && { topProjectCount }),
+          },
+        }),
+      ]);
     } else {
       await eventUpdate;
     }

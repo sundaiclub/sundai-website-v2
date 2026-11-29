@@ -56,7 +56,6 @@ describe('queue endpoints', () => {
       },
       phase: 'PITCHING',
       audienceCanReorder: true,
-      defaultPitchSec: 180,
     });
     prisma.eventProject.upsert.mockResolvedValue({ id: 'event-project-1' });
   });
@@ -370,7 +369,6 @@ describe('queue endpoints', () => {
       eventId: 'e1',
       phase: 'PITCHING',
       audienceCanReorder: false,
-      defaultPitchSec: 180,
     });
     // Mock for top-group check (fewer than 5 projects → no top group)
     prisma.pitchProject.findMany.mockResolvedValue([]);
@@ -470,7 +468,6 @@ describe('queue endpoints', () => {
     prisma.event.findUnique.mockResolvedValue({
       id: 'e1',
       phase: 'PITCHING',
-      defaultPitchSec: 180,
     });
     prisma.project.findUnique.mockResolvedValue({
       id: 'p1',
@@ -501,7 +498,6 @@ describe('queue endpoints', () => {
       data: expect.objectContaining({
         position: 6,
         isTopProject: false,
-        allottedSec: 180,
       }),
     });
   });
@@ -522,7 +518,6 @@ describe('queue endpoints', () => {
       },
       phase: 'FINISHED',
       audienceCanReorder: true,
-      defaultPitchSec: 180,
     });
 
     const request = new NextRequest(
@@ -549,7 +544,6 @@ describe('queue endpoints', () => {
     prisma.event.findUnique.mockResolvedValue({
       id: 'e1',
       phase: 'PITCHING',
-      defaultPitchSec: 180,
     });
     prisma.project.findUnique.mockResolvedValue({
       id: 'p1',
@@ -593,7 +587,6 @@ describe('queue endpoints', () => {
         endTime: new Date(Date.now() - 60_000),
       },
       phase: 'VOTING',
-      defaultPitchSec: 180,
     });
 
     const request = new NextRequest(

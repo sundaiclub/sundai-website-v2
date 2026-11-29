@@ -362,7 +362,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-1', phase: 'VOTING', defaultPitchSec: 180 },
+            { id: 'pitch-1', phase: 'VOTING' },
           ],
         },
         {
@@ -370,7 +370,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-2', phase: 'VOTING', defaultPitchSec: 180 },
+            { id: 'pitch-2', phase: 'VOTING' },
           ],
         },
       ]);
@@ -431,7 +431,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-1', phase: 'VOTING', defaultPitchSec: 180 },
+            { id: 'pitch-1', phase: 'VOTING' },
           ],
         },
       ]);
@@ -478,7 +478,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-1', phase: 'VOTING', defaultPitchSec: 180 },
+            { id: 'pitch-1', phase: 'VOTING' },
           ],
         },
       ]);
@@ -526,7 +526,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-1', phase: 'PITCHING', defaultPitchSec: 180 },
+            { id: 'pitch-1', phase: 'PITCHING' },
           ],
         },
       ]);
@@ -576,7 +576,7 @@ describe('/api/projects/[projectId]/submit', () => {
           startTime: new Date('2026-08-28T16:00:00.000Z'),
           endTime: new Date('2026-08-28T21:00:00.000Z'),
           pitchSessions: [
-            { id: 'pitch-1', phase: 'VOTING', defaultPitchSec: 180 },
+            { id: 'pitch-1', phase: 'VOTING' },
           ],
         },
       ]);

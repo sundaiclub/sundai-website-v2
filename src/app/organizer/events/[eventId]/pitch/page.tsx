@@ -15,7 +15,6 @@ import { useEventWorkspace } from '../WorkspaceShell';
 type PitchProject = {
   queue?: { status?: string; position?: number | null };
   pitch?: {
-    phase?: string;
     sessionPhase?: string;
     completedAt?: string | null;
     isTopProject?: boolean;
@@ -161,7 +160,7 @@ export default function OrganizerEventPitchPage() {
         </div>
       )}
       <p className={`mt-4 text-sm ${classes.mutedText}`}>
-        Timer and live session controls remain in the focused pitch controller.
+        Live session controls remain in the focused pitch controller.
       </p>
     </ManagementSection>
   );

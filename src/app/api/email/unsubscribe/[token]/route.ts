@@ -1,9 +1,11 @@
 import {
+  emailPreferencesUrl,
+  recipientPreferencesUrl,
+} from '@/lib/emailPreferences';
+import {
   disableRecipientEmail,
   parseRecipientToken,
 } from '@/lib/messageRecipients';
-import prisma from '@/lib/prisma';
-import { publicUrl } from '@/lib/siteUrl';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,31 +27,13 @@ export async function POST(_request: Request, props: Context) {
 }
 
 // A GET can come from a link scanner, so it never unsubscribes. It opens the
-// notification preferences instead.
+// recipient's preferences page, which works without sign-in.
 export async function GET(_request: Request, props: Context) {
   const ref = parseRecipientToken((await props.params).token);
-  const recipient =
-    ref?.kind === 'event'
-      ? await prisma.eventCommunicationRecipient.findUnique({
-          where: { id: ref.id },
-          select: {
-            communication: {
-              select: {
-                event: { select: { chapter: { select: { slug: true } } } },
-              },
-            },
-          },
-        })
-      : null;
-  const slug = recipient?.communication.event.chapter.slug;
   return new Response(null, {
     status: 302,
     headers: {
-      location: publicUrl(
-        slug
-          ? `/chapters/${encodeURIComponent(slug)}?tab=preferences#notification-preferences`
-          : '/chapters'
-      ),
+      location: ref ? recipientPreferencesUrl(ref) : emailPreferencesUrl(),
       'cache-control': 'private, no-store',
     },
   });

@@ -108,6 +108,59 @@ describe('/api/projects', () => {
       expect(data.projects).toHaveLength(1);
     });
 
+    it('returns paginated projects in trending order', async () => {
+      mockPrisma.project.findMany
+        .mockResolvedValueOnce([
+          { id: 'newest-no-likes', _count: { likes: 0 } },
+          { id: 'middle-hot', _count: { likes: 3 } },
+          { id: 'older-warm', _count: { likes: 1 } },
+          { id: 'oldest-hot', _count: { likes: 3 } },
+        ])
+        .mockResolvedValueOnce([
+          { ...mockProject, id: 'older-warm', title: 'Older Warm' },
+          { ...mockProject, id: 'oldest-hot', title: 'Oldest Hot' },
+        ]);
+
+      const response = await GET(
+        new NextRequest(
+          'http://localhost:3000/api/projects?status=APPROVED&sort=trending&limit=2&offset=1'
+        )
+      );
+      const data = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(mockPrisma.project.findMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          select: {
+            id: true,
+            _count: {
+              select: {
+                likes: {
+                  where: {
+                    createdAt: { gte: expect.any(Date), lte: expect.any(Date) },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+        })
+      );
+      expect(mockPrisma.project.findMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: { id: { in: ['oldest-hot', 'older-warm'] } },
+        })
+      );
+      expect(mockPrisma.project.count).not.toHaveBeenCalled();
+      expect(
+        data.projects.map((project: { id: string }) => project.id)
+      ).toEqual(['oldest-hot', 'older-warm']);
+      expect(data).toMatchObject({ hasMore: true, totalCount: 4 });
+      expect(data.projects[0]).not.toHaveProperty('_count');
+    });
+
     it('handles research site environment', async () => {
       process.env.IS_RESEARCH_SITE = 'true';
       mockPrisma.project.findMany.mockResolvedValue([]);

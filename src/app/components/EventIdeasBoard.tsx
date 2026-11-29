@@ -106,7 +106,7 @@ function IdeaDialog({
         </div>
         <form className="grid gap-4" onSubmit={submit}>
           <label className="grid gap-1 text-sm font-semibold">
-            Name
+            Your name
             <input
               autoFocus={!editing && !viewerName}
               className={classes.input}
@@ -283,12 +283,15 @@ export function EventIdeasBoard({
       ) : (
         <div className="overflow-x-auto">
           {/* Sized to stay readable when projected on stage. */}
-          <table className="w-full min-w-[48rem] text-left text-lg leading-snug lg:text-2xl">
+          <table className="w-full min-w-[48rem] text-left text-sm leading-snug lg:text-lg">
             <thead
               className={`border-b text-sm uppercase tracking-wide lg:text-base ${classes.mutedText}`}
             >
               <tr>
-                <th className="px-4 py-3 font-semibold" scope="col">
+                <th
+                  className="w-40 px-4 py-3 font-semibold lg:w-48"
+                  scope="col"
+                >
                   Name
                 </th>
                 <th className="px-4 py-3 font-semibold" scope="col">
@@ -307,10 +310,10 @@ export function EventIdeasBoard({
             <tbody className={`divide-y ${classes.divider}`}>
               {ideas.map(idea => (
                 <tr className="align-top" key={idea.id}>
-                  <td className="whitespace-nowrap px-4 py-5 font-semibold">
+                  <td className="break-words px-4 py-5 text-base lg:text-lg">
                     {idea.name}
                   </td>
-                  <td className="px-4 py-5 text-xl font-bold lg:text-3xl">
+                  <td className="px-4 py-5 text-base font-bold lg:text-xl">
                     {idea.idea}
                   </td>
                   <td

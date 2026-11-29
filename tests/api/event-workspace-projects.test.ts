@@ -52,7 +52,6 @@ function pitchEntry(overrides: Record<string, unknown> = {}) {
     cardStatus: 'NEEDS_INFO',
     approved: true,
     isTopProject: false,
-    timerPhase: 'WAITING',
     completedAt: null,
     pitchSession: {
       id: 'pitch-session-boston',
@@ -148,7 +147,6 @@ describe('/api/events/[eventId]/projects', () => {
         }),
         queue: expect.objectContaining({ status: 'QUEUED', position: 3 }),
         pitch: expect.objectContaining({
-          phase: 'WAITING',
           sessionPhase: 'VOTING',
           isTopProject: false,
         }),
@@ -212,7 +210,6 @@ describe('/api/events/[eventId]/projects', () => {
         data: expect.objectContaining({
           status: expect.anything(),
           approved: expect.anything(),
-          timerPhase: expect.anything(),
         }),
       })
     );
@@ -270,7 +267,6 @@ describe('/api/events/[eventId]/projects', () => {
       cardStatus: 'APPROVED',
       position: 1,
       status: 'DONE',
-      timerPhase: 'COMPLETED',
       completedAt: new Date('2026-07-03T20:00:00.000Z'),
       pitchSession: {
         id: 'pitch-session-cambridge',

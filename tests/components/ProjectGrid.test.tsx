@@ -72,7 +72,7 @@ describe('ProjectGrid', () => {
 
     expect(global.fetch).toHaveBeenNthCalledWith(
       1,
-      '/api/projects?status=APPROVED&limit=18&offset=0'
+      '/api/projects?status=APPROVED&sort=trending&limit=18&offset=0'
     )
 
     await waitFor(() => {
@@ -92,7 +92,7 @@ describe('ProjectGrid', () => {
 
     expect(global.fetch).toHaveBeenNthCalledWith(
       2,
-      '/api/projects?status=APPROVED&limit=18&offset=1'
+      '/api/projects?status=APPROVED&sort=trending&limit=18&offset=1'
     )
 
     await waitFor(() => {

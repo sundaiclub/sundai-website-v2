@@ -1,12 +1,10 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { calculateProjectScore } from '@/lib/trending';
+import { calculateProjectScore, TRENDING_LIKE_WINDOW_DAYS } from '@/lib/trending';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions, Transition } from '@headlessui/react';
 import { MagnifyingGlassIcon, FunnelIcon, ChevronUpDownIcon, XMarkIcon, CalendarIcon } from '@heroicons/react/24/outline';
 import type { Project } from '@/types/project';
 import TagSelector from './TagSelector';
-
-const HOT_PROJECT_LIKE_WINDOW_DAYS = 7;
 
 type SortOption = {
   label: string;
@@ -19,8 +17,8 @@ const SORT_OPTIONS: SortOption[] = [
     label: "Trending",
     value: "trending",
     sortFn: (a: Project, b: Project) => {
-      const scoreA = calculateProjectScore(a, { recentLikeWindowDays: HOT_PROJECT_LIKE_WINDOW_DAYS });
-      const scoreB = calculateProjectScore(b, { recentLikeWindowDays: HOT_PROJECT_LIKE_WINDOW_DAYS });
+      const scoreA = calculateProjectScore(a, { recentLikeWindowDays: TRENDING_LIKE_WINDOW_DAYS });
+      const scoreB = calculateProjectScore(b, { recentLikeWindowDays: TRENDING_LIKE_WINDOW_DAYS });
       return scoreB - scoreA;
     }
   },

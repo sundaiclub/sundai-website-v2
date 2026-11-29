@@ -238,7 +238,7 @@ export function AddProjectDialog({
                       </span>
                       {project.pitchAdded && (
                         <span className="shrink-0 text-xs font-bold text-emerald-600">
-                          Already added
+                          In pitch queue
                         </span>
                       )}
                     </span>

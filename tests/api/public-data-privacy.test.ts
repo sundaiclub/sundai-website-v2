@@ -108,9 +108,20 @@ beforeEach(() => {
   db.chapter.findMany.mockResolvedValue([chapter]);
 });
 
-it.each(['', '?limit=1', '?all=true', '?status=DRAFT'])(
+it.each([
+  '',
+  '?limit=1',
+  '?sort=trending&limit=1',
+  '?all=true',
+  '?status=DRAFT',
+])(
   'does not expose member or storage data in project lists: %s',
   async query => {
+    if (query.includes('sort=trending')) {
+      db.project.findMany.mockResolvedValueOnce([
+        { id: project.id, _count: { likes: 1 } },
+      ]);
+    }
     const response = await listProjects(
       new Request(`https://example.com/api/projects${query}`)
     );

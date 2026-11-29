@@ -132,7 +132,7 @@ export async function PATCH(
         requireGithubUrl: true,
         judgingEnabled: true,
         pitchSessions: {
-          select: { id: true, phase: true, defaultPitchSec: true },
+          select: { id: true, phase: true },
           orderBy: { createdAt: 'asc' },
           take: 1,
         },
@@ -256,9 +256,6 @@ export async function PATCH(
             addedById: currentUser.id,
             position: (lastPitchPositions[index]?.position ?? 0) + 1,
             isTopProject: false,
-            ...(pitch.phase === 'PITCHING' && {
-              allottedSec: pitch.defaultPitchSec,
-            }),
           },
         })
       ),
