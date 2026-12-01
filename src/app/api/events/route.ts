@@ -48,104 +48,23 @@ function eventSlugCandidate(baseSlug: string, attempt: number): string {
   return attempt === 1 ? baseSlug : `${baseSlug}-${attempt}`;
 }
 
+// Public event listings. Organizer pages load each event through its own
+// management route.
 export async function GET(req: Request) {
   try {
     const searchParams = new URL(req.url).searchParams;
-    const organizerOnly =
-      searchParams.get('organizer') === 'true' ||
-      searchParams.get('manageable') === 'true';
     const { userId } = await auth();
-
-    if (!organizerOnly) {
-      const viewer = userId
-        ? await prisma.hacker.findUnique({
-            where: { clerkId: userId },
-            select: { id: true },
-          })
-        : null;
-      const events = await listPublicEvents({
-        chapterSlug: searchParams.get('chapterSlug'),
-        period:
-          searchParams.get('period') === 'previous' ? 'previous' : 'upcoming',
-        viewer: viewer ? { hackerId: viewer.id } : null,
-      });
-
-      return NextResponse.json(events);
-    }
-
-    if (organizerOnly && !userId) {
-      return new NextResponse('Unauthorized', { status: 401 });
-    }
-
-    const user = userId
+    const viewer = userId
       ? await prisma.hacker.findUnique({
           where: { clerkId: userId },
-          select: { id: true, role: true },
+          select: { id: true },
         })
       : null;
-    if (organizerOnly && !user) {
-      return new NextResponse('Unauthorized', { status: 401 });
-    }
-
-    const chapterAdminMemberships =
-      user && user.role !== 'SITE_ADMIN'
-        ? await prisma.chapterMembership.findMany({
-            where: {
-              hackerId: user.id,
-              role: 'ADMIN',
-              status: 'ACTIVE',
-            },
-            select: { chapterId: true },
-          })
-        : [];
-    const manageableChapterIds = chapterAdminMemberships.map(
-      membership => membership.chapterId
-    );
-    if (
-      organizerOnly &&
-      user?.role !== 'SITE_ADMIN' &&
-      manageableChapterIds.length === 0
-    ) {
-      return new NextResponse('Forbidden', { status: 403 });
-    }
-
-    const events = await prisma.event.findMany({
-      where: organizerOnly
-        ? user?.role === 'SITE_ADMIN'
-          ? undefined
-          : { chapterId: { in: manageableChapterIds } }
-        : user?.role === 'SITE_ADMIN' || manageableChapterIds.length === 0
-          ? undefined
-          : { chapterId: { in: manageableChapterIds } },
-      orderBy: { startTime: 'desc' },
-      include: {
-        chapter: { select: { id: true, name: true, slug: true } },
-        staff: { include: { hacker: { include: { avatar: true } } } },
-        pitchSessions: {
-          include: {
-            projects: {
-              orderBy: { position: 'asc' },
-              include: {
-                pitchVotes: {
-                  select: { hackerId: true, value: true, createdAt: true },
-                },
-                project: {
-                  include: {
-                    thumbnail: true,
-                    launchLead: { include: { avatar: true } },
-                    participants: {
-                      include: { hacker: { include: { avatar: true } } },
-                    },
-                    techTags: true,
-                    domainTags: true,
-                    likes: { select: { hackerId: true, createdAt: true } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+    const events = await listPublicEvents({
+      chapterSlug: searchParams.get('chapterSlug'),
+      period:
+        searchParams.get('period') === 'previous' ? 'previous' : 'upcoming',
+      viewer: viewer ? { hackerId: viewer.id } : null,
     });
 
     return NextResponse.json(events);

@@ -115,6 +115,32 @@ function buildPublicEvent(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const managedEventIncludeShape = {
+  chapter: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      city: true,
+      region: true,
+      timezone: true,
+      status: true,
+      accessMode: true,
+      defaultApprovalMessage: true,
+      defaultWaitlistMessage: true,
+      defaultRejectionMessage: true,
+    },
+  },
+  image: { select: { id: true, url: true, alt: true } },
+  staff: {
+    select: {
+      id: true,
+      role: true,
+      hacker: { select: { id: true, name: true } },
+    },
+  },
+};
+
 describe('/api/events', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -133,32 +159,6 @@ describe('/api/events', () => {
     );
     const res = await GET_EVENTS(request as any);
     expect(res.status).toBe(200);
-  });
-
-  it('GET organizer listing requires sign-in', async () => {
-    const request = new NextRequest(
-      'http://localhost:3000/api/events?organizer=true'
-    );
-    const res = await GET_EVENTS(request as any);
-    expect(res.status).toBe(401);
-    expect(prisma.event.findMany).not.toHaveBeenCalled();
-  });
-
-  it('GET organizer listing denies signed-in users without organizer permissions', async () => {
-    mockAuth.mockReturnValue({ userId: 'clerk-regular' });
-    prisma.hacker.findUnique.mockResolvedValue({
-      id: 'h-regular',
-      role: 'HACKER',
-    });
-    prisma.chapterMembership.findMany.mockResolvedValue([]);
-
-    const request = new NextRequest(
-      'http://localhost:3000/api/events?organizer=true'
-    );
-    const res = await GET_EVENTS(request as any);
-
-    expect(res.status).toBe(403);
-    expect(prisma.event.findMany).not.toHaveBeenCalled();
   });
 
   it('GET lists public upcoming events soonest first', async () => {
@@ -689,6 +689,49 @@ describe('/api/events/[eventId]', () => {
     expect(res.status).toBe(403);
   });
 
+  it('GET management event details for a site admin selects only staff names', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-admin' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'h-admin',
+      role: 'SITE_ADMIN',
+    });
+    prisma.eventStaff.findFirst.mockResolvedValue(null);
+    prisma.event.findUnique.mockImplementation(async (args: any) =>
+      args.include
+        ? {
+            id: 'evt-1',
+            title: 'Test',
+            chapterId: 'chapter-boston',
+            approvedDetailsJson: null,
+            chapter: { id: 'chapter-boston', slug: 'boston' },
+            staff: [
+              { id: 's1', role: 'MC', hacker: { id: 'h1', name: 'Ada' } },
+            ],
+          }
+        : { id: 'evt-1', chapterId: 'chapter-boston' }
+    );
+
+    const res = await GET_EVENT(
+      new NextRequest(
+        'http://localhost:3000/api/events/evt-1?management=true'
+      ) as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(prisma.event.findUnique).toHaveBeenLastCalledWith({
+      where: { id: 'evt-1' },
+      include: managedEventIncludeShape,
+    });
+    const body = await res.json();
+    expect(body.staff).toEqual([
+      { id: 's1', role: 'MC', hacker: { id: 'h1', name: 'Ada' } },
+    ]);
+    expect(body.pitchSessions).toBeUndefined();
+    expect(body.canAdminister).toBe(true);
+  });
+
   it('PATCH updates pitch session settings', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-admin' });
     prisma.hacker.findUnique.mockResolvedValue({
@@ -758,12 +801,12 @@ describe('/api/events/[eventId]', () => {
 
     const body = await res.json();
     expect(body.chapter.slug).toBe('boston');
-    expect(body.pitchSessions[0].topProjectCount).toBe(3);
-    expect(prisma.event.findUnique).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        include: expect.objectContaining({ chapter: true }),
-      })
-    );
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    // The response names staff but carries no member contact or account data.
+    expect(prisma.event.findUnique).toHaveBeenLastCalledWith({
+      where: { id: 'evt-1' },
+      include: managedEventIncludeShape,
+    });
   });
 
   it.each([

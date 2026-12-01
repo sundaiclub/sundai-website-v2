@@ -755,6 +755,7 @@ export async function snapshotEventCommunicationAudience({
         recipients: {
           select: {
             id: true,
+            hackerId: true,
             contactValue: true,
             registrationId: true,
             displayName: true,
@@ -772,6 +773,7 @@ export async function snapshotEventCommunicationAudience({
             : emailContent),
           to: recipient.contactValue,
           eventRecipientId: recipient.id,
+          hackerId: recipient.hackerId,
         })),
         { eventCommunicationId: communicationId }
       );
