@@ -36,6 +36,15 @@ describe('middleware', () => {
     );
   });
 
+  it('keeps the signed Luma webhook and the Luma cron route public', () => {
+    require('../src/middleware');
+    const { createRouteMatcher } = require('@clerk/nextjs/server');
+
+    expect(createRouteMatcher).toHaveBeenCalledWith(
+      expect.arrayContaining(['/api/webhooks/luma', '/api/cron/luma-sync'])
+    );
+  });
+
   it('requires sign-in for event ideas', () => {
     require('../src/middleware');
     const { createRouteMatcher } = require('@clerk/nextjs/server');

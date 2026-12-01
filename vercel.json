@@ -20,6 +20,18 @@
     },
     "src/app/api/events/generate-images/route.ts": {
       "maxDuration": 300
+    },
+    "src/app/api/cron/luma-sync/route.ts": {
+      "maxDuration": 300
+    },
+    "src/app/api/events/[eventId]/luma/route.ts": {
+      "maxDuration": 300
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/luma-sync",
+      "schedule": "0 10 * * *"
+    }
+  ]
 }
