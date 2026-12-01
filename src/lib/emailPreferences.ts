@@ -1,29 +1,57 @@
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import {
-  recipientOwner,
-  recipientToken,
-  type RecipientRef,
-} from '@/lib/messageRecipients';
+import { isUuid } from '@/lib/messageRecipients';
 import { publicUrl } from '@/lib/siteUrl';
 
-// Email templates link to this shared address. Each recipient's copy links to
-// their own page, /email/preferences/<recipient token>, which opens without
-// sign-in. The token is the random ID of one recipient row.
+// Email templates link to this shared address. Each person's copy links to
+// their own page, /email/preferences/<token>, which opens without sign-in.
+// The token is the random ID of the member's EmailPreferenceLink row, so one
+// link works for every email they get, including test sends.
 export const EMAIL_PREFERENCES_PATH = '/email/preferences';
 export const emailPreferencesUrl = () => publicUrl(EMAIL_PREFERENCES_PATH);
-export const recipientPreferencesUrl = (ref: RecipientRef) =>
-  publicUrl(`${EMAIL_PREFERENCES_PATH}/${recipientToken(ref)}`);
+export const preferencesPageUrl = (token: string) =>
+  publicUrl(`${EMAIL_PREFERENCES_PATH}/${encodeURIComponent(token)}`);
 
 const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Replaces the shared preferences address with the recipient's own page.
-export function personalizePreferenceLinks(text: string, ref: RecipientRef) {
+// Replaces the shared preferences address with the member's own page.
+export function personalizePreferenceLinks(text: string, token: string) {
   const pattern = new RegExp(
     `${escapeRegExp(emailPreferencesUrl())}(?![\\w/-])`,
     'g'
   );
-  return text.replace(pattern, recipientPreferencesUrl(ref));
+  return text.replace(pattern, preferencesPageUrl(token));
+}
+
+type TokenDb = Pick<Prisma.TransactionClient, 'emailPreferenceLink'>;
+
+// The preferences token of each member, created on first use.
+export async function preferenceTokens(db: TokenDb, hackerIds: string[]) {
+  const ids = [...new Set(hackerIds)];
+  if (!ids.length) return new Map<string, string>();
+  await db.emailPreferenceLink.createMany({
+    data: ids.map(hackerId => ({ hackerId })),
+    skipDuplicates: true,
+  });
+  const rows = await db.emailPreferenceLink.findMany({
+    where: { hackerId: { in: ids } },
+    select: { id: true, hackerId: true },
+  });
+  return new Map(rows.map(row => [row.hackerId, row.id]));
+}
+
+export async function preferenceToken(db: TokenDb, hackerId: string) {
+  return (await preferenceTokens(db, [hackerId])).get(hackerId)!;
+}
+
+async function tokenOwner(token: string, db: TokenDb) {
+  if (!isUuid(token)) return null;
+  const row = await db.emailPreferenceLink.findUnique({
+    where: { id: token },
+    select: { hackerId: true },
+  });
+  return row?.hackerId ?? null;
 }
 
 export type EmailPreferenceChapter = {
@@ -34,16 +62,12 @@ export type EmailPreferenceChapter = {
   sms: boolean;
 };
 
-// The chapter notification choices of the person who received a message. The
-// chapter of an event message is listed first.
-export async function loadRecipientPreferences(
-  ref: RecipientRef,
-  db = prisma
-): Promise<{ chapters: EmailPreferenceChapter[] } | null> {
-  const owner = await recipientOwner(ref, db);
-  if (!owner) return null;
+async function chapterChoices(
+  hackerId: string,
+  db: Pick<typeof prisma, 'chapterMembership'>
+): Promise<EmailPreferenceChapter[]> {
   const memberships = await db.chapterMembership.findMany({
-    where: { hackerId: owner.hackerId, status: 'ACTIVE' },
+    where: { hackerId, status: 'ACTIVE' },
     select: {
       notificationsAllowed: true,
       emailNotificationsEnabled: true,
@@ -52,15 +76,23 @@ export async function loadRecipientPreferences(
     },
     orderBy: { chapter: { name: 'asc' } },
   });
-  const chapters = memberships.map(membership => ({
+  return memberships.map(membership => ({
     ...membership.chapter,
     email:
       membership.notificationsAllowed && membership.emailNotificationsEnabled,
     sms: membership.notificationsAllowed && membership.smsNotificationsEnabled,
   }));
-  const focus = chapters.findIndex(chapter => chapter.id === owner.chapterId);
-  if (focus > 0) chapters.unshift(...chapters.splice(focus, 1));
-  return { chapters };
+}
+
+// The chapter notification choices of the member a token belongs to. No
+// contact details are returned: the token is the only credential.
+export async function loadPreferences(
+  token: string,
+  db = prisma
+): Promise<{ chapters: EmailPreferenceChapter[] } | null> {
+  const hackerId = await tokenOwner(token, db);
+  if (!hackerId) return null;
+  return { chapters: await chapterChoices(hackerId, db) };
 }
 
 export type EmailPreferenceChange = {
@@ -89,20 +121,20 @@ export function parsePreferenceChanges(
   return changes;
 }
 
-// Saves choices made with a recipient token. The link can turn email on or
+// Saves choices made with a preferences token. The link can turn email on or
 // off and turn SMS off. Turning SMS on needs signed-in consent, so a request
 // for SMS on a chapter where it is off is rejected.
-export async function updateRecipientPreferences(
-  ref: RecipientRef,
+export async function updatePreferences(
+  token: string,
   changes: EmailPreferenceChange[],
   db = prisma
 ) {
-  const owner = await recipientOwner(ref, db);
-  if (!owner) return { status: 404 as const };
+  const hackerId = await tokenOwner(token, db);
+  if (!hackerId) return { status: 404 as const };
   return db.$transaction(async tx => {
     const memberships = await tx.chapterMembership.findMany({
       where: {
-        hackerId: owner.hackerId,
+        hackerId,
         status: 'ACTIVE',
         chapterId: { in: changes.map(change => change.chapterId) },
       },
@@ -138,6 +170,9 @@ export async function updateRecipientPreferences(
         },
       });
     }
-    return { status: 200 as const };
+    return {
+      status: 200 as const,
+      chapters: await chapterChoices(hackerId, tx),
+    };
   });
 }

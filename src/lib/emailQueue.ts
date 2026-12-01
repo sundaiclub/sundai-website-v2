@@ -8,7 +8,10 @@ import {
   trackableHtmlUrls,
   type MessageLinkSource,
 } from './messageLinks';
-import { personalizePreferenceLinks } from './emailPreferences';
+import {
+  personalizePreferenceLinks,
+  preferenceTokens,
+} from './emailPreferences';
 import { listUnsubscribeHeaders, recipientRefOf } from './messageRecipients';
 import { sesRecipientTags } from './sesEvents';
 
@@ -24,6 +27,8 @@ export type QueuedEmail = {
   html?: string;
   eventRecipientId?: string;
   weeklyRecipientId?: string;
+  // The member this email is for. Their preferences link is filled in.
+  hackerId?: string;
 };
 
 const recipientIdOf = (message: QueuedEmail) =>
@@ -69,15 +74,20 @@ export async function createEmailBatches(
   messages: QueuedEmail[],
   source: MessageLinkSource = {}
 ) {
+  const tokens = await preferenceTokens(
+    db,
+    messages.flatMap(message => (message.hackerId ? [message.hackerId] : []))
+  );
   messages = (await trackEmailLinks(db, messages, source)).map(message => {
-    // Tracked links reach the recipient's page through the click redirect.
-    // Untracked copies, such as the text body, link to it directly.
-    const ref = recipientRefOf(message);
-    if (!ref) return message;
+    // Tracked links reach the member's page through the click redirect.
+    // Untracked copies, such as the text body and test sends, link to it
+    // directly.
+    const token = message.hackerId && tokens.get(message.hackerId);
+    if (!token) return message;
     return {
       ...message,
-      body: personalizePreferenceLinks(message.body, ref),
-      html: message.html && personalizePreferenceLinks(message.html, ref),
+      body: personalizePreferenceLinks(message.body, token),
+      html: message.html && personalizePreferenceLinks(message.html, token),
     };
   });
   const batches = [];

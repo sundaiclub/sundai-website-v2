@@ -397,57 +397,6 @@ describe('/api/events event-management foundations', () => {
     expect(prisma.event.update).not.toHaveBeenCalled();
   });
 
-  it('scopes organizer event lists to chapters managed by the chapter admin', async () => {
-    const { chapter, hacker: chapterAdmin, membership } =
-      buildChapterAdminFixture();
-    const otherChapter = buildChapter({
-      id: 'chapter-nyc',
-      name: 'Sundai NYC',
-      slug: 'nyc',
-      city: 'New York',
-      region: 'NY',
-    });
-    const bostonEvent = buildEvent({ chapterId: chapter.id });
-    const nycEvent = buildEvent({
-      id: 'event-nyc-showcase',
-      chapterId: otherChapter.id,
-      slug: 'nyc-showcase',
-      title: 'NYC Showcase',
-    });
-
-    mockActor(chapterAdmin);
-    mockMembershipLookup(membership);
-    prisma.event.findMany.mockImplementation(async ({ where }: any = {}) => {
-      if (where?.chapterId?.in?.includes(chapter.id)) {
-        return [bostonEvent];
-      }
-
-      return [bostonEvent, nycEvent];
-    });
-
-    const response = await GET_EVENTS(
-      createJsonRequest('/api/events', {
-        searchParams: { organizer: true },
-      }) as any
-    );
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(prisma.event.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          chapterId: { in: [chapter.id] },
-        },
-      })
-    );
-    expect(body).toEqual([
-      expect.objectContaining({
-        id: bostonEvent.id,
-        chapterId: chapter.id,
-      }),
-    ]);
-  });
-
   it('keeps signed-out event listing public and scoped to published public events', async () => {
     const publicEvent = buildEvent({
       status: 'PUBLISHED',

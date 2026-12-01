@@ -1,5 +1,10 @@
+import type { Prisma } from '@prisma/client';
 import { visibleProjectsWhere } from '@/lib/projectVisibility';
-import { publicFields, publicProjectSelect } from '@/lib/publicData';
+import {
+  privateJson,
+  publicFields,
+  publicProjectSelect,
+} from '@/lib/publicData';
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
@@ -35,6 +40,34 @@ import {
   parseOptionalEventDateTimeInput,
 } from '@/lib/eventDateTime';
 
+// The event settings page shows staff names and the chapter's default
+// decision messages. Keep member contact and account data out of it.
+const managedEventInclude = {
+  chapter: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      city: true,
+      region: true,
+      timezone: true,
+      status: true,
+      accessMode: true,
+      defaultApprovalMessage: true,
+      defaultWaitlistMessage: true,
+      defaultRejectionMessage: true,
+    },
+  },
+  image: { select: { id: true, url: true, alt: true } },
+  staff: {
+    select: {
+      id: true,
+      role: true,
+      hacker: { select: { id: true, name: true } },
+    },
+  },
+} as const satisfies Prisma.EventInclude;
+
 export async function GET(
   req: Request,
   props: { params: Promise<{ eventId: string }> }
@@ -52,35 +85,7 @@ export async function GET(
 
       const event = await prisma.event.findUnique({
         where: { id: params.eventId },
-        include: {
-          chapter: true,
-          image: true,
-          staff: { include: { hacker: { include: { avatar: true } } } },
-          pitchSessions: {
-            include: {
-              projects: {
-                orderBy: { position: 'asc' },
-                include: {
-                  pitchVotes: {
-                    select: { hackerId: true, value: true, createdAt: true },
-                  },
-                  project: {
-                    include: {
-                      thumbnail: true,
-                      launchLead: { include: { avatar: true } },
-                      participants: {
-                        include: { hacker: { include: { avatar: true } } },
-                      },
-                      techTags: true,
-                      domainTags: true,
-                      likes: { select: { hackerId: true, createdAt: true } },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
+        include: managedEventInclude,
       });
 
       if (!event) return new NextResponse('Not Found', { status: 404 });
@@ -93,7 +98,7 @@ export async function GET(
           event.chapterId
         ));
 
-      return NextResponse.json({
+      return privateJson({
         ...event,
         approvedDetailsJson: sanitizeApprovedDetailsJson(
           event.approvedDetailsJson
@@ -646,42 +651,14 @@ export async function PATCH(
 
     const event = await prisma.event.findUnique({
       where: { id: params.eventId },
-      include: {
-        chapter: true,
-        image: true,
-        staff: { include: { hacker: { include: { avatar: true } } } },
-        pitchSessions: {
-          include: {
-            projects: {
-              orderBy: { position: 'asc' },
-              include: {
-                pitchVotes: {
-                  select: { hackerId: true, value: true, createdAt: true },
-                },
-                project: {
-                  include: {
-                    thumbnail: true,
-                    launchLead: { include: { avatar: true } },
-                    participants: {
-                      include: { hacker: { include: { avatar: true } } },
-                    },
-                    techTags: true,
-                    domainTags: true,
-                    likes: { select: { hackerId: true, createdAt: true } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+      include: managedEventInclude,
     });
 
     if (event && trackAttendance === true && !existingEvent.trackAttendance) {
       await sendCheckInTickets({ eventId: event.id, actorId: user.id });
     }
 
-    return NextResponse.json(event);
+    return privateJson(event);
   } catch (error) {
     if (error instanceof HttpsUrlInputError) {
       return NextResponse.json({ message: error.message }, { status: 400 });

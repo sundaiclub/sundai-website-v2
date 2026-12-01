@@ -61,9 +61,8 @@ export async function PATCH(
       where: { id: params.projectId },
       include: {
         participants: {
-          include: { hacker: true },
+          include: { hacker: { select: { id: true } } },
         },
-        launchLead: true,
       },
     });
 

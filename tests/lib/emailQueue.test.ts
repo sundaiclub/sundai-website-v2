@@ -48,6 +48,10 @@ function mockDb(batch: Record<string, unknown> = {}) {
       createMany: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    emailPreferenceLink: {
+      createMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     event: { findMany: jest.fn().mockResolvedValue([]) },
     eventCommunication: { update: jest.fn() },
     weeklyEmail: { update: jest.fn() },
@@ -187,6 +191,10 @@ it('rewrites every link per recipient, including preference links', async () => 
   db.event.findMany.mockResolvedValue([
     { id: 'event-1', slug: 'build', chapter: { slug: 'boston' } },
   ]);
+  db.emailPreferenceLink.findMany.mockResolvedValue([
+    { id: 'token-a', hackerId: 'hacker-recipient-a' },
+    { id: 'token-b', hackerId: 'hacker-recipient-b' },
+  ]);
   const html = `<a href="https://www.sundai.club/events/boston/build?ref=a&amp;b=1">RSVP</a> <a href="${preferencesUrl}">Unsubscribe</a> <a href="mailto:team@sundai.club">Mail</a>`;
   await createEmailBatches(
     db,
@@ -196,6 +204,7 @@ it('rewrites every link per recipient, including preference links', async () => 
       body: `Join us.\n\nUnsubscribe: ${preferencesUrl}`,
       html,
       eventRecipientId: id,
+      hackerId: `hacker-${id}`,
     })),
     { eventCommunicationId: 'blast' }
   );
@@ -229,11 +238,36 @@ it('rewrites every link per recipient, including preference links', async () => 
     'href="https://www.sundai.club/l/link-1?r=recipient-b"'
   );
   expect(saved[0].html).toContain('href="mailto:team@sundai.club"');
-  // The text copy links straight to each recipient's own page.
+  // The text copy links straight to each member's own page.
   expect(saved[0].body).toBe(
-    'Join us.\n\nUnsubscribe: https://www.sundai.club/email/preferences/event-recipient-a'
+    'Join us.\n\nUnsubscribe: https://www.sundai.club/email/preferences/token-a'
   );
-  expect(saved[1].body).toContain('/email/preferences/event-recipient-b');
+  expect(saved[1].body).toContain('/email/preferences/token-b');
+});
+
+it('links a test send straight to the member preferences page', async () => {
+  const db = mockDb();
+  db.emailPreferenceLink.findMany.mockResolvedValue([
+    { id: 'admin-token', hackerId: 'admin' },
+  ]);
+  await createEmailBatches(db, [
+    {
+      to: 'admin@example.com',
+      subject: '[Test] News',
+      body: 'Manage: https://www.sundai.club/email/preferences',
+      html: '<a href="https://www.sundai.club/email/preferences">Manage</a>',
+      hackerId: 'admin',
+    },
+  ]);
+  expect(db.messageLink.createMany).not.toHaveBeenCalled();
+  const [message] =
+    db.emailDeliveryBatch.createMany.mock.calls[0][0].data[0].messages;
+  expect(message.body).toBe(
+    'Manage: https://www.sundai.club/email/preferences/admin-token'
+  );
+  expect(message.html).toBe(
+    '<a href="https://www.sundai.club/email/preferences/admin-token">Manage</a>'
+  );
 });
 
 it('keeps original links for a test send without a source', async () => {

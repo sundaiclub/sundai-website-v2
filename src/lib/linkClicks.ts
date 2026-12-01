@@ -1,6 +1,7 @@
 import {
   emailPreferencesUrl,
-  recipientPreferencesUrl,
+  preferenceToken,
+  preferencesPageUrl,
 } from '@/lib/emailPreferences';
 import prisma from '@/lib/prisma';
 import { isUuid } from '@/lib/messageRecipients';
@@ -77,20 +78,25 @@ async function findRecipient(found: FoundLink, db: typeof prisma) {
   if (link.eventCommunicationId) {
     const row = await db.eventCommunicationRecipient.findFirst({
       where: { id: recipientId, communicationId: link.eventCommunicationId },
-      select: { id: true, attemptedAt: true },
+      select: { id: true, hackerId: true, attemptedAt: true },
     });
     return row
-      ? { ref: { kind: 'event' as const, id: row.id }, sentAt: row.attemptedAt }
+      ? {
+          ref: { kind: 'event' as const, id: row.id },
+          hackerId: row.hackerId,
+          sentAt: row.attemptedAt,
+        }
       : null;
   }
   if (link.weeklyEmailId) {
     const row = await db.weeklyEmailRecipient.findFirst({
       where: { id: recipientId, weeklyEmailId: link.weeklyEmailId },
-      select: { id: true, attemptedAt: true },
+      select: { id: true, hackerId: true, attemptedAt: true },
     });
     return row
       ? {
           ref: { kind: 'weekly' as const, id: row.id },
+          hackerId: row.hackerId,
           sentAt: row.attemptedAt,
         }
       : null;
@@ -155,9 +161,14 @@ export async function recordLinkClick(
     // A failed count never stops the reader from reaching the link.
     console.error('[MESSAGE_LINK_CLICK]', error);
   }
-  return recipient && link.url === emailPreferencesUrl()
-    ? recipientPreferencesUrl(recipient.ref)
-    : link.url;
+  if (recipient && link.url === emailPreferencesUrl()) {
+    try {
+      return preferencesPageUrl(await preferenceToken(db, recipient.hackerId));
+    } catch (error) {
+      console.error('[MESSAGE_LINK_PREFERENCES]', error);
+    }
+  }
+  return link.url;
 }
 
 export const trackedRedirect = (url: string | null) =>

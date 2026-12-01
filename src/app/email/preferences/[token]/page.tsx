@@ -4,8 +4,7 @@ import {
   ManagementHeader,
   ManagementPage,
 } from '../../../components/ManagementSurface';
-import { loadRecipientPreferences } from '@/lib/emailPreferences';
-import { parseRecipientToken } from '@/lib/messageRecipients';
+import { loadPreferences } from '@/lib/emailPreferences';
 import EmailPreferencesForm from './EmailPreferencesForm';
 
 export const dynamic = 'force-dynamic';
@@ -22,8 +21,7 @@ export default async function EmailPreferencesPage(props: {
   params: Promise<{ token: string }>;
 }) {
   const { token } = await props.params;
-  const ref = parseRecipientToken(token);
-  const preferences = ref ? await loadRecipientPreferences(ref) : null;
+  const preferences = await loadPreferences(token);
   if (!preferences) notFound();
 
   return (

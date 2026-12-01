@@ -1,11 +1,14 @@
 import {
   emailPreferencesUrl,
-  recipientPreferencesUrl,
+  preferenceToken,
+  preferencesPageUrl,
 } from '@/lib/emailPreferences';
 import {
   disableRecipientEmail,
   parseRecipientToken,
+  recipientOwner,
 } from '@/lib/messageRecipients';
+import prisma from '@/lib/prisma';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,10 +33,13 @@ export async function POST(_request: Request, props: Context) {
 // recipient's preferences page, which works without sign-in.
 export async function GET(_request: Request, props: Context) {
   const ref = parseRecipientToken((await props.params).token);
+  const owner = ref ? await recipientOwner(ref) : null;
   return new Response(null, {
     status: 302,
     headers: {
-      location: ref ? recipientPreferencesUrl(ref) : emailPreferencesUrl(),
+      location: owner
+        ? preferencesPageUrl(await preferenceToken(prisma, owner.hackerId))
+        : emailPreferencesUrl(),
       'cache-control': 'private, no-store',
     },
   });
