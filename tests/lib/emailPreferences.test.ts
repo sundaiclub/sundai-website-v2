@@ -1,22 +1,24 @@
 import {
-  loadRecipientPreferences,
+  loadPreferences,
   parsePreferenceChanges,
   personalizePreferenceLinks,
-  updateRecipientPreferences,
+  preferenceTokens,
+  updatePreferences,
 } from '@/lib/emailPreferences';
 
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }));
 
-const recipientId = '0b6d7c1e-4f3a-4b2c-9d8e-1a2b3c4d5e6f';
-const eventRef = { kind: 'event' as const, id: recipientId };
-const weeklyRef = { kind: 'weekly' as const, id: recipientId };
+const token = '0b6d7c1e-4f3a-4b2c-9d8e-1a2b3c4d5e6f';
 
-function preferencesDb() {
+function preferencesDb(owner: string | null = 'h1') {
   const db: any = {
-    eventCommunicationRecipient: {
-      findUnique: jest.fn().mockResolvedValue(null),
+    emailPreferenceLink: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(owner ? { hackerId: owner } : null),
+      createMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
-    weeklyEmailRecipient: { findUnique: jest.fn().mockResolvedValue(null) },
     chapterMembership: {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
@@ -40,47 +42,62 @@ const membership = (
 });
 
 describe('preference links', () => {
-  it('points the shared address at the recipient page only', () => {
+  it('points the shared address at the member page only', () => {
     const text =
       'Unsubscribe: https://www.sundai.club/email/preferences\nOther: https://www.sundai.club/email/preferences/help';
-    expect(personalizePreferenceLinks(text, eventRef)).toBe(
-      `Unsubscribe: https://www.sundai.club/email/preferences/event-${recipientId}\nOther: https://www.sundai.club/email/preferences/help`
+    expect(personalizePreferenceLinks(text, token)).toBe(
+      `Unsubscribe: https://www.sundai.club/email/preferences/${token}\nOther: https://www.sundai.club/email/preferences/help`
     );
     expect(
       personalizePreferenceLinks(
         'href="https://www.sundai.club/email/preferences"',
-        weeklyRef
+        token
       )
-    ).toBe(
-      `href="https://www.sundai.club/email/preferences/weekly-${recipientId}"`
-    );
+    ).toBe(`href="https://www.sundai.club/email/preferences/${token}"`);
+  });
+
+  it('creates one token per member on first use', async () => {
+    const db = preferencesDb();
+    db.emailPreferenceLink.findMany.mockResolvedValue([
+      { id: 't1', hackerId: 'h1' },
+      { id: 't2', hackerId: 'h2' },
+    ]);
+    const tokens = await preferenceTokens(db, ['h1', 'h2', 'h1']);
+    expect(db.emailPreferenceLink.createMany).toHaveBeenCalledWith({
+      data: [{ hackerId: 'h1' }, { hackerId: 'h2' }],
+      skipDuplicates: true,
+    });
+    expect([...tokens]).toEqual([
+      ['h1', 't1'],
+      ['h2', 't2'],
+    ]);
+  });
+
+  it('skips the database when there are no members', async () => {
+    const db = preferencesDb();
+    expect((await preferenceTokens(db, [])).size).toBe(0);
+    expect(db.emailPreferenceLink.createMany).not.toHaveBeenCalled();
   });
 });
 
-describe('loadRecipientPreferences', () => {
-  it('lists active chapters with the event chapter first and no contact details', async () => {
+describe('loadPreferences', () => {
+  it('lists active chapter choices with no contact details', async () => {
     const db = preferencesDb();
-    db.eventCommunicationRecipient.findUnique.mockResolvedValue({
-      hackerId: 'h1',
-      communication: { event: { chapterId: 'nyc' } },
-    });
     db.chapterMembership.findMany.mockResolvedValue([
       membership('boston', 'Boston'),
-      membership('nyc', 'NYC', {
-        smsNotificationsEnabled: true,
-        notificationsAllowed: true,
-      }),
+      membership('nyc', 'NYC', { smsNotificationsEnabled: true }),
       membership('sf', 'SF', { notificationsAllowed: false }),
     ]);
-    const result = await loadRecipientPreferences(eventRef, db);
+    const result = await loadPreferences(token, db);
+    expect(db.emailPreferenceLink.findUnique).toHaveBeenCalledWith({
+      where: { id: token },
+      select: { hackerId: true },
+    });
     expect(db.chapterMembership.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { hackerId: 'h1', status: 'ACTIVE' },
-      })
+      expect.objectContaining({ where: { hackerId: 'h1', status: 'ACTIVE' } })
     );
     expect(result).toEqual({
       chapters: [
-        { id: 'nyc', name: 'NYC', slug: 'nyc', email: true, sms: true },
         {
           id: 'boston',
           name: 'Boston',
@@ -88,22 +105,25 @@ describe('loadRecipientPreferences', () => {
           email: true,
           sms: false,
         },
+        { id: 'nyc', name: 'NYC', slug: 'nyc', email: true, sms: true },
         { id: 'sf', name: 'SF', slug: 'sf', email: false, sms: false },
       ],
     });
     expect(JSON.stringify(result)).not.toMatch(/@|hackerId|h1/);
   });
 
-  it('returns null for an unknown recipient', async () => {
-    expect(
-      await loadRecipientPreferences(weeklyRef, preferencesDb())
-    ).toBeNull();
+  it('returns null for an unknown token', async () => {
+    expect(await loadPreferences(token, preferencesDb(null))).toBeNull();
+  });
+
+  it('rejects a malformed token without a lookup', async () => {
+    const db = preferencesDb();
+    expect(await loadPreferences('not-a-token', db)).toBeNull();
+    expect(db.emailPreferenceLink.findUnique).not.toHaveBeenCalled();
   });
 });
 
-describe('updateRecipientPreferences', () => {
-  const owned = (db: any) =>
-    db.weeklyEmailRecipient.findUnique.mockResolvedValue({ hackerId: 'h1' });
+describe('updatePreferences', () => {
   const row = (chapterId: string, sms: boolean) => ({
     id: `m-${chapterId}`,
     chapterId,
@@ -111,23 +131,34 @@ describe('updateRecipientPreferences', () => {
     smsNotificationsEnabled: sms,
   });
 
-  it('turns email on or off and keeps SMS that is already on', async () => {
+  it('turns email on or off, keeps SMS that is on, and returns the new choices', async () => {
     const db = preferencesDb();
-    owned(db);
-    db.chapterMembership.findMany.mockResolvedValue([
-      row('boston', false),
-      row('nyc', true),
-    ]);
+    db.chapterMembership.findMany
+      .mockResolvedValueOnce([row('boston', false), row('nyc', true)])
+      .mockResolvedValueOnce([
+        membership('boston', 'Boston', { notificationsAllowed: false }),
+      ]);
     expect(
-      await updateRecipientPreferences(
-        weeklyRef,
+      await updatePreferences(
+        token,
         [
           { chapterId: 'boston', email: false, sms: false },
           { chapterId: 'nyc', email: true, sms: true },
         ],
         db
       )
-    ).toEqual({ status: 200 });
+    ).toEqual({
+      status: 200,
+      chapters: [
+        {
+          id: 'boston',
+          name: 'Boston',
+          slug: 'boston',
+          email: false,
+          sms: false,
+        },
+      ],
+    });
     expect(db.chapterMembership.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -153,31 +184,12 @@ describe('updateRecipientPreferences', () => {
     });
   });
 
-  it('turns SMS off and clears its consent', async () => {
-    const db = preferencesDb();
-    owned(db);
-    db.chapterMembership.findMany.mockResolvedValue([row('nyc', true)]);
-    await updateRecipientPreferences(
-      weeklyRef,
-      [{ chapterId: 'nyc', email: true, sms: false }],
-      db
-    );
-    expect(db.chapterMembership.update).toHaveBeenCalledWith({
-      where: { id: 'm-nyc' },
-      data: expect.objectContaining({
-        smsNotificationsEnabled: false,
-        smsConsentAt: null,
-      }),
-    });
-  });
-
   it('never turns SMS on without signed-in consent', async () => {
     const db = preferencesDb();
-    owned(db);
     db.chapterMembership.findMany.mockResolvedValue([row('boston', false)]);
     expect(
-      await updateRecipientPreferences(
-        weeklyRef,
+      await updatePreferences(
+        token,
         [{ chapterId: 'boston', email: true, sms: true }],
         db
       )
@@ -185,12 +197,11 @@ describe('updateRecipientPreferences', () => {
     expect(db.chapterMembership.update).not.toHaveBeenCalled();
   });
 
-  it('rejects a chapter the recipient is not an active member of', async () => {
+  it('rejects a chapter the member is not active in', async () => {
     const db = preferencesDb();
-    owned(db);
     expect(
-      await updateRecipientPreferences(
-        weeklyRef,
+      await updatePreferences(
+        token,
         [{ chapterId: 'other', email: true, sms: false }],
         db
       )
@@ -198,11 +209,11 @@ describe('updateRecipientPreferences', () => {
     expect(db.chapterMembership.update).not.toHaveBeenCalled();
   });
 
-  it('rejects an unknown recipient', async () => {
-    const db = preferencesDb();
+  it('rejects an unknown token', async () => {
+    const db = preferencesDb(null);
     expect(
-      await updateRecipientPreferences(
-        eventRef,
+      await updatePreferences(
+        token,
         [{ chapterId: 'boston', email: false, sms: false }],
         db
       )

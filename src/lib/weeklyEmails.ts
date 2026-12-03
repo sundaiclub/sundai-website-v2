@@ -127,6 +127,7 @@ export function buildWeeklyEmails(
 ) {
   return content.recipients.map(recipient => ({
     to: recipient.email!,
+    hackerId: recipient.id,
     subject: draft.subject,
     ...renderWeeklyEmail(draft, recipient, content.projects),
   }));

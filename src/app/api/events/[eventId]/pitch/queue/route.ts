@@ -109,7 +109,7 @@ export async function POST(
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        participants: { include: { hacker: true } },
+        participants: { select: { hacker: { select: { id: true } } } },
       },
     });
     if (!project) return new NextResponse('Project not found', { status: 404 });

@@ -163,6 +163,8 @@ describe('weekly emails', () => {
     expect(messages).toHaveLength(2);
     expect(messages[1]).toMatchObject({
       to: 'second@example.com',
+      // The queue fills in this member's preferences link.
+      hackerId: 'second',
       html: expect.stringContaining('Hi Pat,'),
     });
   });

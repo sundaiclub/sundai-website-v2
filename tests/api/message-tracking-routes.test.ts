@@ -3,6 +3,10 @@ jest.mock('@/lib/prisma', () => ({
   default: {
     messageLink: { findUnique: jest.fn() },
     eventCommunicationRecipient: { findUnique: jest.fn() },
+    emailPreferenceLink: {
+      createMany: jest.fn(),
+      findMany: jest.fn(),
+    },
   },
 }));
 jest.mock('@/lib/sesEvents', () => ({ applySesEvent: jest.fn() }));
@@ -197,10 +201,19 @@ describe('one-click unsubscribe', () => {
   });
 
   it('opens the sign-in-free preferences page on GET and never unsubscribes', async () => {
+    (
+      prisma.eventCommunicationRecipient.findUnique as jest.Mock
+    ).mockResolvedValue({
+      hackerId: 'h1',
+      communication: { event: { chapterId: 'c1' } },
+    });
+    (prisma.emailPreferenceLink.findMany as jest.Mock).mockResolvedValue([
+      { id: 'member-token', hackerId: 'h1' },
+    ]);
     const response = await openUnsubscribe({} as Request, context(token));
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(
-      `https://www.sundai.club/email/preferences/${token}`
+      'https://www.sundai.club/email/preferences/member-token'
     );
     expect(disableRecipientEmail).not.toHaveBeenCalled();
   });

@@ -33,6 +33,10 @@ function trackingDb() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     chapterMembership: { updateMany: jest.fn() },
+    emailPreferenceLink: {
+      createMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     event: { findMany: jest.fn().mockResolvedValue([]) },
     messageLink: {
       findUnique: jest.fn(),
@@ -457,7 +461,7 @@ describe('link clicks', () => {
     );
     expect(db.eventCommunicationRecipient.findFirst).toHaveBeenCalledWith({
       where: { id: recipientId, communicationId: 'blast' },
-      select: { id: true, attemptedAt: true },
+      select: { id: true, hackerId: true, attemptedAt: true },
     });
     expect(db.messageLinkClick.create).toHaveBeenCalledWith({
       data: {
@@ -478,10 +482,14 @@ describe('link clicks', () => {
     });
     db.eventCommunicationRecipient.findFirst.mockResolvedValue({
       id: recipientId,
+      hackerId: 'h1',
       attemptedAt: new Date(Date.now() - 60_000),
     });
+    db.emailPreferenceLink.findMany.mockResolvedValue([
+      { id: 'member-token', hackerId: 'h1' },
+    ]);
     expect(await recordLinkClick({ linkId, recipientId }, human, db)).toBe(
-      `https://www.sundai.club/email/preferences/event-${recipientId}`
+      'https://www.sundai.club/email/preferences/member-token'
     );
   });
 

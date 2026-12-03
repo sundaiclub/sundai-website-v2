@@ -78,6 +78,7 @@ model Hacker {
   communicationRecipients   EventCommunicationRecipient[] @relation("EventCommunicationRecipientHacker")
   smsPreferenceEvents       SmsPreferenceEvent[]          @relation("SmsPreferenceEventHacker")
   weeklyEmailRecipients     WeeklyEmailRecipient[]
+  emailPreferenceLink       EmailPreferenceLink?
   staffAuditSubjects        EventStaffAudit[]             @relation("EventStaffAuditSubject")
   staffAuditActions         EventStaffAudit[]             @relation("EventStaffAuditActor")
   judgeAssignments          EventJudge[]                  @relation("EventJudgeHacker")
@@ -1007,6 +1008,16 @@ model WeeklyEmailRecipient {
   @@index([weeklyEmailId, status])
   @@index([providerMessageId])
   @@index([hackerId, createdAt])
+}
+
+// The sign-in-free email preferences page for one member. The ID is the
+// token in the page address. It is kept off Hacker so that queries that
+// return a full Hacker record never include it.
+model EmailPreferenceLink {
+  id        String   @id @default(uuid())
+  hacker    Hacker   @relation(fields: [hackerId], references: [id])
+  hackerId  String   @unique
+  createdAt DateTime @default(now())
 }
 
 enum MessageLinkKind {

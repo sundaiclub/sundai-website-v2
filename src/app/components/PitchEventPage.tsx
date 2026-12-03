@@ -1625,7 +1625,7 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
         setEditError(payload?.message || 'Unable to save event settings.');
         return;
       }
-      setEvent(toEventDetail((await res.json()) as EventPitchResponse));
+      setEvent(await fetchEventDetail(event.id));
       setShowEdit(false);
     } finally {
       setSaving(false);
