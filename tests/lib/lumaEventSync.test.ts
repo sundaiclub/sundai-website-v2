@@ -519,8 +519,14 @@ describe('syncEventToLuma', () => {
     );
   });
 
-  it('keeps syncing when the image type is not supported by Luma', async () => {
+  it('converts a WebP image to PNG before copying it to Luma', async () => {
     const client = fakeClient();
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    });
+    const converted = new ArrayBuffer(16);
+    const convertImage = jest.fn().mockResolvedValue(converted);
     mockPrisma.event.findUnique.mockResolvedValue(
       event({
         image: {
@@ -531,12 +537,96 @@ describe('syncEventToLuma', () => {
     );
 
     await expect(
-      syncEventToLuma('event-1', { config, client: client as never })
+      syncEventToLuma('event-1', {
+        config,
+        client: client as never,
+        fetchImpl: fetchImpl as never,
+        convertImage,
+      })
+    ).resolves.toMatchObject({ status: 'created' });
+    expect(convertImage).toHaveBeenCalledTimes(1);
+    expect(client.uploadImage).toHaveBeenCalledWith({
+      bytes: converted,
+      contentType: 'image/png',
+    });
+    expect(client.createEvent.mock.calls[0][0].cover_url).toBe(
+      'https://images.lumacdn.com/cover.png'
+    );
+    expect(
+      mockPrisma.lumaEvent.update.mock.calls[0][0].data.syncError
+    ).toBeNull();
+  });
+
+  it('keeps syncing and saves a warning when the image cannot be converted', async () => {
+    const client = fakeClient();
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    });
+    mockPrisma.event.findUnique.mockResolvedValue(
+      event({
+        image: {
+          url: 'https://images.sundai.test/cover.webp',
+          mimeType: 'image/webp',
+        },
+      })
+    );
+
+    await expect(
+      syncEventToLuma('event-1', {
+        config,
+        client: client as never,
+        fetchImpl: fetchImpl as never,
+        convertImage: jest.fn().mockRejectedValue(new Error('bad image')),
+      })
     ).resolves.toMatchObject({ status: 'created' });
     expect(client.uploadImage).not.toHaveBeenCalled();
     expect(
       mockPrisma.lumaEvent.update.mock.calls[0][0].data.syncError
-    ).toContain('JPEG or PNG');
+    ).toContain('was not copied to Luma: bad image');
+  });
+
+  it('saves an image warning when nothing else changed on Luma', async () => {
+    const client = fakeClient();
+    const failedFetch = jest.fn().mockResolvedValue({ ok: false, status: 403 });
+    mockPrisma.event.findUnique.mockResolvedValue(event());
+    await syncEventToLuma('event-1', { config, client: client as never });
+    const saved = mockPrisma.lumaEvent.update.mock.calls[0][0].data;
+    mockPrisma.lumaEvent.update.mockClear();
+
+    mockPrisma.event.findUnique.mockResolvedValue(
+      event({
+        image: {
+          url: 'https://images.sundai.test/cover.png',
+          mimeType: 'image/png',
+        },
+        lumaEvent: {
+          id: 'link-1',
+          lumaEventId: 'evt-luma-1',
+          payloadHash: saved.payloadHash,
+          requireApproval: true,
+          coverSourceUrl: null,
+          coverUrl: null,
+          syncError: null,
+          updatedAt: new Date(),
+        },
+      })
+    );
+
+    await expect(
+      syncEventToLuma('event-1', {
+        config,
+        client: client as never,
+        fetchImpl: failedFetch as never,
+      })
+    ).resolves.toMatchObject({ status: 'unchanged' });
+    expect(mockPrisma.lumaEvent.update).toHaveBeenCalledWith({
+      where: { id: 'link-1' },
+      data: {
+        syncError:
+          'The event image was not copied to Luma: Image download failed with 403',
+      },
+    });
   });
 });
 

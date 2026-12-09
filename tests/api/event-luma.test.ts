@@ -54,6 +54,8 @@ describe('/api/events/[eventId]/luma', () => {
       chapterId: 'chapter-boston-uuid',
       status: 'PUBLISHED',
       visibility: 'PUBLIC',
+      startTime: new Date('2999-01-01T00:00:00Z'),
+      endTime: null,
       chapter: { slug: 'boston', status: 'ACTIVE', accessMode: 'PUBLIC' },
       lumaEvent: {
         lumaEventId: 'evt-1',
@@ -94,6 +96,7 @@ describe('/api/events/[eventId]/luma', () => {
       configured: true,
       chapterEnabled: true,
       publishable: true,
+      ended: false,
       forcePrivate: true,
       lumaEvent: {
         url: 'https://luma.com/abc',
@@ -112,6 +115,8 @@ describe('/api/events/[eventId]/luma', () => {
       chapterId: 'chapter-boston-uuid',
       status: 'PUBLISHED',
       visibility: 'PUBLIC',
+      startTime: new Date('2020-01-01T00:00:00Z'),
+      endTime: new Date('2020-01-02T00:00:00Z'),
       chapter: { slug: 'boston', status: 'ACTIVE', accessMode: 'PUBLIC' },
       lumaEvent: {
         lumaEventId: 'pending:abc',
@@ -129,6 +134,7 @@ describe('/api/events/[eventId]/luma', () => {
       createFailed: true,
     });
     expect(body.guests).toEqual({ linked: 0, statusErrors: 0 });
+    expect(body.ended).toBe(true);
   });
 
   it('reports forcePrivate as false when LUMA_FORCE_PRIVATE=false', async () => {

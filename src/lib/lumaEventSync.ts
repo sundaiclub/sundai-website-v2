@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import { after } from 'next/server';
 import type { Prisma } from '@prisma/client';
+import sharp from 'sharp';
 import prisma from '@/lib/prisma';
 import { publicUrl } from '@/lib/siteUrl';
 import { fetchMergedApplicationTemplate } from '@/lib/applicationTemplateQueries';
@@ -191,14 +192,25 @@ function isPendingClaim(lumaEventId: string) {
   return lumaEventId.startsWith(PENDING_LUMA_EVENT_PREFIX);
 }
 
+/** Converts an image Luma does not accept (WebP, GIF) to PNG. */
+async function convertImageToPng(bytes: ArrayBuffer): Promise<ArrayBuffer> {
+  const png = await sharp(Buffer.from(bytes)).png().toBuffer();
+  return png.buffer.slice(
+    png.byteOffset,
+    png.byteOffset + png.byteLength
+  ) as ArrayBuffer;
+}
+
 /**
- * Copies the event image to Luma's CDN when it changed. Image problems never
+ * Copies the event image to Luma's CDN when it changed. Luma accepts JPEG and
+ * PNG only, so other formats are converted to PNG first. Image problems never
  * block the rest of the sync.
  */
 async function resolveCoverUrl(
   event: LumaSyncEvent,
   client: LumaClient,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  convertImage: (bytes: ArrayBuffer) => Promise<ArrayBuffer>
 ): Promise<{
   coverSourceUrl: string | null;
   coverUrl: string | null;
@@ -210,26 +222,23 @@ async function resolveCoverUrl(
   if (previous?.coverSourceUrl === sourceUrl && previous.coverUrl) {
     return { coverSourceUrl: sourceUrl, coverUrl: previous.coverUrl };
   }
+  const needsConversion =
+    !!event.image?.mimeType &&
+    !/^image\/(png|jpe?g)$/.test(event.image.mimeType);
   const contentType =
-    event.image?.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
-  if (
-    event.image?.mimeType &&
-    !/^image\/(png|jpe?g)$/.test(event.image.mimeType)
-  ) {
-    return {
-      coverSourceUrl: null,
-      coverUrl: null,
-      warning:
-        'The event image was not copied to Luma: Luma accepts JPEG or PNG only.',
-    };
-  }
+    needsConversion || event.image?.mimeType === 'image/png'
+      ? 'image/png'
+      : 'image/jpeg';
   try {
     const response = await fetchImpl(sourceUrl, {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok)
       throw new Error(`Image download failed with ${response.status}`);
-    const bytes = await response.arrayBuffer();
+    const downloaded = await response.arrayBuffer();
+    const bytes = needsConversion
+      ? await convertImage(downloaded)
+      : downloaded;
     if (bytes.byteLength > MAX_COVER_IMAGE_BYTES) {
       throw new Error('Image is larger than 10 MB');
     }
@@ -300,6 +309,7 @@ export type LumaSyncDependencies = {
   config?: LumaConfig | null;
   client?: LumaClient;
   fetchImpl?: typeof fetch;
+  convertImage?: (bytes: ArrayBuffer) => Promise<ArrayBuffer>;
 };
 
 /**
@@ -346,7 +356,12 @@ export async function syncEventToLuma(
     const questions = eventRequiresApplication(event)
       ? (await fetchMergedApplicationTemplate({ eventId: event.id })).fields
       : [];
-    const cover = await resolveCoverUrl(event, client, fetchImpl);
+    const cover = await resolveCoverUrl(
+      event,
+      client,
+      fetchImpl,
+      dependencies.convertImage ?? convertImageToPng
+    );
     const fields = buildLumaEventFields(event, {
       questions,
       coverUrl: cover.coverUrl,
@@ -356,6 +371,14 @@ export async function syncEventToLuma(
 
     if (link) {
       if (link.payloadHash === hash) {
+        // An image that could not be copied leaves the Luma fields unchanged,
+        // so the warning is saved here for organizers to see.
+        if (cover.warning && cover.warning !== link.syncError) {
+          await prisma.lumaEvent.update({
+            where: { id: link.id },
+            data: { syncError: cover.warning },
+          });
+        }
         return { status: 'unchanged', lumaEventId: link.lumaEventId };
       }
       // Luma emails guests about name, time, and location changes.

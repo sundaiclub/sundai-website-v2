@@ -12,6 +12,7 @@ type LumaEventStatus = {
   configured: boolean;
   chapterEnabled: boolean;
   publishable: boolean;
+  ended: boolean;
   forcePrivate: boolean;
   lumaEvent: {
     url: string | null;
@@ -107,12 +108,30 @@ export default function LumaSyncPanel({
   if (!status?.configured || !status.chapterEnabled) return null;
 
   const lumaEvent = status.lumaEvent;
+  const listed = !!lumaEvent && !lumaEvent.creating && !lumaEvent.createFailed;
+  // An event that is over and was never on Luma has nothing to show or sync.
+  if (!lumaEvent && status.ended) return null;
+
+  // The hourly job keeps a listed event in sync, so the button shows only when
+  // a sync has something to do: create the Luma event, or retry a failure.
+  const needsSync = listed
+    ? !!lumaEvent.syncError ||
+      status.guests.statusErrors > 0 ||
+      status.webhookProblems > 0
+    : !!lumaEvent?.createFailed ||
+      (!lumaEvent && status.publishable && !status.ended);
+  const showSync = canSync && (needsSync || !!notice);
+
   return (
     <ManagementSection
       title="Luma"
-      description="This event is listed on Luma. People who register there appear in the RSVP queue, and you decide them here as usual. Sundai updates their Luma status and email."
+      description={
+        listed
+          ? 'This event is listed on Luma. People who register there appear in the RSVP queue, and you decide them here as usual. Sundai updates their Luma status and email.'
+          : 'This event is not on Luma yet. After it is listed, people who register there appear in the RSVP queue, and you decide them here as usual.'
+      }
       actions={
-        canSync && (
+        showSync && (
           <button
             className={classes.secondaryButton}
             type="button"

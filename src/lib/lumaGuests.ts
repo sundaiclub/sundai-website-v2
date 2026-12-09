@@ -418,6 +418,8 @@ export type LumaEventStatus = {
   configured: boolean;
   chapterEnabled: boolean;
   publishable: boolean;
+  /** The event is over, so a Luma event is no longer created for it. */
+  ended: boolean;
   forcePrivate: boolean;
   lumaEvent: {
     url: string | null;
@@ -445,6 +447,8 @@ export async function loadLumaEventStatus(
       chapterId: true,
       status: true,
       visibility: true,
+      startTime: true,
+      endTime: true,
       chapter: { select: { slug: true, status: true, accessMode: true } },
       lumaEvent: {
         select: {
@@ -490,6 +494,7 @@ export async function loadLumaEventStatus(
       event.visibility === 'PUBLIC' &&
       event.chapter.status === 'ACTIVE' &&
       event.chapter.accessMode === 'PUBLIC',
+    ended: (event.endTime ?? event.startTime).getTime() < Date.now(),
     forcePrivate:
       chapterConfig?.forcePrivate ?? config?.defaultForcePrivate ?? true,
     lumaEvent: link
