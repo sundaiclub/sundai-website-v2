@@ -11,7 +11,8 @@ import {
   autoPromoteWaitlistAfterApprovedCancellation,
   updateEventRegistrationStatus,
 } from '@/lib/eventRegistrations';
-import { notifyEventDecision } from '@/lib/eventDecisionNotifications';
+import { announceRegistrationDecision } from '@/lib/registrationAnnouncements';
+import { scheduleLumaStatusPush } from '@/lib/lumaStatusPush';
 
 export async function POST(
   _req: Request,
@@ -57,6 +58,8 @@ export async function POST(
       },
     });
 
+    scheduleLumaStatusPush(params.registrationId, { sendEmail: false });
+
     if (existingRegistration.status === 'APPROVED') {
       const promotion = await autoPromoteWaitlistAfterApprovedCancellation({
         eventId: params.eventId,
@@ -64,7 +67,7 @@ export async function POST(
         actorId: hacker.id,
       });
       if (promotion.promoted) {
-        await notifyEventDecision({
+        await announceRegistrationDecision({
           eventId: params.eventId,
           registrationId: promotion.registration.id,
           status: 'APPROVED',

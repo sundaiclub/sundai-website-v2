@@ -11,6 +11,7 @@ import {
   type EventWorkspacePayload,
 } from './WorkspaceShell';
 import EventStaffPanel from './staff/EventStaffPanel';
+import LumaSyncPanel from './LumaSyncPanel';
 
 function words(value: string) {
   return value
@@ -208,6 +209,11 @@ export default function OrganizerEventOverviewPage() {
         canAdministerStaff={capabilities.administerEvent}
         eventId={params.eventId}
         initialStaff={workspace.staff}
+      />
+
+      <LumaSyncPanel
+        eventId={params.eventId}
+        canSync={capabilities.editEventSettings}
       />
 
       <ManagementSection title="Current activity">

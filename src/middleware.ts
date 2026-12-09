@@ -15,6 +15,10 @@ export const isPublicRoute = createRouteMatcher([
   '/api/webhooks/twilio(.*)',
   // SES delivery events arrive from AWS SNS with a signed message.
   '/api/webhooks/ses',
+  // Luma guest webhooks carry an HMAC signature that the route verifies.
+  '/api/webhooks/luma/(.*)',
+  // Vercel Cron sends CRON_SECRET as a bearer token and has no Clerk session.
+  '/api/cron/luma-sync',
   // Tracked email and SMS links redirect readers who are not signed in.
   '/l/(.*)',
   '/s/(.*)',
