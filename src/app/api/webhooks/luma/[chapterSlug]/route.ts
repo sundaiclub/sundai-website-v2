@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getLumaConfig, type LumaGuest } from '@/lib/lumaClient';
+import { getLumaChapterConfig, type LumaGuest } from '@/lib/lumaClient';
 import { processLumaGuest } from '@/lib/lumaGuests';
 import { scheduleLumaStatusPush } from '@/lib/lumaStatusPush';
 import { verifyLumaWebhookSignature } from '@/lib/lumaWebhookSignature';
@@ -21,16 +21,21 @@ function errorMessage(error: unknown) {
 }
 
 /**
- * Receives Luma guest webhooks. Configure the webhook in Luma under
- * Settings > Developer for the guest.registered and guest.updated events, and
- * set LUMA_WEBHOOK_SECRET to its secret.
+ * Receives Luma guest webhooks for one chapter calendar. Configure the webhook
+ * in that calendar under Settings > Developer for guest.registered and
+ * guest.updated pointing to /api/webhooks/luma/<chapter-slug>, and set
+ * LUMA_WEBHOOK_SECRET_<SLUG> to its whsec_... secret.
  *
  * Luma expects a 2xx response within 5 seconds and retries other responses
  * three times. Each Webhook-Id is processed once.
  */
-export async function POST(request: Request) {
-  const config = getLumaConfig();
-  if (!config?.webhookSecret) {
+export async function POST(
+  request: Request,
+  props: { params: Promise<{ chapterSlug: string }> }
+) {
+  const { chapterSlug } = await props.params;
+  const chapterConfig = getLumaChapterConfig(chapterSlug);
+  if (!chapterConfig?.webhookSecret) {
     return new NextResponse('Luma webhooks are not configured', {
       status: 503,
     });
@@ -40,7 +45,7 @@ export async function POST(request: Request) {
   const signatureValid = verifyLumaWebhookSignature({
     rawBody,
     signatureHeader: request.headers.get('webhook-signature'),
-    secret: config.webhookSecret,
+    secret: chapterConfig.webhookSecret,
   });
   if (!signatureValid) {
     return new NextResponse('Invalid signature', { status: 401 });
@@ -83,6 +88,7 @@ export async function POST(request: Request) {
       lumaEventId,
       guest,
       ownChange: payload.actor?.type === 'api_key',
+      expectedChapterSlug: chapterConfig.chapterSlug,
     });
     await prisma.lumaWebhookDelivery.update({
       where: { id: webhookId },
@@ -94,7 +100,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ outcome: result.outcome });
   } catch (error) {
     const message = errorMessage(error);
-    console.error('[LUMA_WEBHOOK]', { webhookId, type, error: message });
+    console.error('[LUMA_WEBHOOK]', {
+      chapterSlug: chapterConfig.chapterSlug,
+      webhookId,
+      type,
+      error: message,
+    });
     await prisma.lumaWebhookDelivery
       .update({ where: { id: webhookId }, data: { error: message } })
       .catch(() => undefined);

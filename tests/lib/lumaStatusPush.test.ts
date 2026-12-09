@@ -15,16 +15,27 @@ const {
 } = require('../../src/lib/lumaStatusPush');
 
 const config = {
-  apiKey: 'test-key',
-  webhookSecret: null,
   baseUrl: 'https://luma.test',
-  chapterIds: new Set(['boston']),
+  defaultForcePrivate: true,
+  chapters: new Map([
+    [
+      'boston',
+      {
+        chapterSlug: 'boston',
+        apiKey: 'test-key',
+        webhookSecret: null,
+        baseUrl: 'https://luma.test',
+        forcePrivate: true,
+      },
+    ],
+  ]),
 };
 
 const event = {
   confirmationMessage: 'Default confirmation',
   waitlistMessage: 'Default waitlist message',
   declineMessage: 'Default decline',
+  chapter: { slug: 'boston' },
 };
 
 function linkedGuest(
@@ -169,6 +180,26 @@ describe('pushRegistrationStatusToLuma', () => {
         message: null,
       }),
     ]);
+  });
+
+  it('skips when the guest’s chapter does not have Luma configured', async () => {
+    mockPrisma.lumaGuest.findUnique.mockResolvedValue({
+      ...linkedGuest('APPROVED'),
+      registration: {
+        status: 'APPROVED',
+        publicSafeMessage: null,
+        event: { ...event, chapter: { slug: 'nyc' } },
+      },
+    });
+    const client = { updateGuestStatus: jest.fn() };
+    await expect(
+      pushRegistrationStatusToLuma(
+        'reg-1',
+        { sendEmail: true },
+        { config, client }
+      )
+    ).resolves.toBe('SKIPPED');
+    expect(client.updateGuestStatus).not.toHaveBeenCalled();
   });
 
   it('records the error when Luma rejects the change', async () => {

@@ -37,24 +37,24 @@ describe('/api/events/[eventId]/luma', () => {
     jest.clearAllMocks();
     process.env = {
       ...originalEnv,
-      LUMA_API_KEY: 'test-key',
-      LUMA_CHAPTER_IDS: 'boston',
+      LUMA_CHAPTER_SLUGS: 'boston',
+      LUMA_API_KEY_BOSTON: 'test-key',
     };
     mockRequireEventWorkspaceAccess.mockResolvedValue({
       hacker: { id: 'mc-1' },
-      event: { id: 'event-1', chapterId: 'boston' },
+      event: { id: 'event-1', chapterId: 'chapter-boston-uuid' },
       response: null,
     });
     mockRequireEventSettingsManager.mockResolvedValue({
       hacker: { id: 'mc-1' },
-      event: { id: 'event-1', chapterId: 'boston' },
+      event: { id: 'event-1', chapterId: 'chapter-boston-uuid' },
       response: null,
     });
     mockPrisma.event.findUnique.mockResolvedValue({
-      chapterId: 'boston',
+      chapterId: 'chapter-boston-uuid',
       status: 'PUBLISHED',
       visibility: 'PUBLIC',
-      chapter: { status: 'ACTIVE', accessMode: 'PUBLIC' },
+      chapter: { slug: 'boston', status: 'ACTIVE', accessMode: 'PUBLIC' },
       lumaEvent: {
         lumaEventId: 'evt-1',
         url: 'https://luma.com/abc',
@@ -94,6 +94,7 @@ describe('/api/events/[eventId]/luma', () => {
       configured: true,
       chapterEnabled: true,
       publishable: true,
+      forcePrivate: true,
       lumaEvent: {
         url: 'https://luma.com/abc',
         syncedAt: '2027-01-01T00:00:00.000Z',
@@ -108,10 +109,10 @@ describe('/api/events/[eventId]/luma', () => {
 
   it('reports a failed Luma event creation with its error', async () => {
     mockPrisma.event.findUnique.mockResolvedValueOnce({
-      chapterId: 'boston',
+      chapterId: 'chapter-boston-uuid',
       status: 'PUBLISHED',
       visibility: 'PUBLIC',
-      chapter: { status: 'ACTIVE', accessMode: 'PUBLIC' },
+      chapter: { slug: 'boston', status: 'ACTIVE', accessMode: 'PUBLIC' },
       lumaEvent: {
         lumaEventId: 'pending:abc',
         url: null,
@@ -130,6 +131,14 @@ describe('/api/events/[eventId]/luma', () => {
     expect(body.guests).toEqual({ linked: 0, statusErrors: 0 });
   });
 
+  it('reports forcePrivate as false when LUMA_FORCE_PRIVATE=false', async () => {
+    process.env.LUMA_FORCE_PRIVATE = 'false';
+    const response = await GET(new Request('http://test'), props);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.forcePrivate).toBe(false);
+  });
+
   it('lets only event settings managers run a sync', async () => {
     mockRequireEventSettingsManager.mockResolvedValueOnce({
       response: forbidden(),
@@ -139,10 +148,8 @@ describe('/api/events/[eventId]/luma', () => {
   });
 
   it('refuses to sync chapters where Luma is off', async () => {
-    mockRequireEventSettingsManager.mockResolvedValueOnce({
-      hacker: { id: 'admin-1' },
-      event: { id: 'event-1', chapterId: 'nyc' },
-      response: null,
+    mockPrisma.event.findUnique.mockResolvedValueOnce({
+      chapter: { slug: 'nyc' },
     });
     const response = await POST(new Request('http://test'), props);
     expect(response.status).toBe(409);

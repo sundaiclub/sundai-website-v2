@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
 import { privateJson } from '@/lib/publicData';
 import {
   requireEventSettingsManager,
   requireEventWorkspaceAccess,
 } from '@/lib/eventManagementApi';
-import { getLumaConfig } from '@/lib/lumaClient';
+import { getLumaChapterConfig, getLumaConfig } from '@/lib/lumaClient';
 import { loadLumaEventStatus, reconcileLumaEvent } from '@/lib/lumaGuests';
 
 /** The event's Luma sync state, for the organizer workspace. */
@@ -46,7 +47,14 @@ export async function POST(
         { status: 409 }
       );
     }
-    if (!config.chapterIds.has(access.event!.chapterId)) {
+    const eventChapter = await prisma.event.findUnique({
+      where: { id: params.eventId },
+      select: { chapter: { select: { slug: true } } },
+    });
+    const chapterConfig = eventChapter?.chapter
+      ? getLumaChapterConfig(eventChapter.chapter.slug, config)
+      : null;
+    if (!chapterConfig) {
       return NextResponse.json(
         { message: 'Luma is not turned on for this chapter.' },
         { status: 409 }

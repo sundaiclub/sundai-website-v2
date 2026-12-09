@@ -41,7 +41,7 @@ describe('middleware', () => {
     const { createRouteMatcher } = require('@clerk/nextjs/server');
 
     expect(createRouteMatcher).toHaveBeenCalledWith(
-      expect.arrayContaining(['/api/webhooks/luma', '/api/cron/luma-sync'])
+      expect.arrayContaining(['/api/webhooks/luma/(.*)', '/api/cron/luma-sync'])
     );
   });
 

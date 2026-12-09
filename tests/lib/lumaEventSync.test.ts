@@ -26,14 +26,36 @@ const {
   closeLumaEventBeforeDelete,
   syncEventToLuma,
 } = require('../../src/lib/lumaEventSync');
-const { LumaApiError } = require('../../src/lib/lumaClient');
+const {
+  getLumaChapterConfig,
+  getLumaConfig,
+  LumaApiError,
+} = require('../../src/lib/lumaClient');
 
-const config: LumaConfig = {
-  apiKey: 'test-key',
-  webhookSecret: 'whsec_test',
-  baseUrl: 'https://luma.test',
-  chapterIds: new Set(['boston']),
-};
+function makeConfig(
+  overrides: { forcePrivate?: boolean; chapterSlug?: string } = {}
+): LumaConfig {
+  const chapterSlug = overrides.chapterSlug ?? 'boston';
+  const forcePrivate = overrides.forcePrivate ?? false;
+  return {
+    baseUrl: 'https://luma.test',
+    defaultForcePrivate: forcePrivate,
+    chapters: new Map([
+      [
+        chapterSlug,
+        {
+          chapterSlug,
+          apiKey: `${chapterSlug}-key`,
+          webhookSecret: `whsec_${chapterSlug}`,
+          baseUrl: 'https://luma.test',
+          forcePrivate,
+        },
+      ],
+    ]),
+  };
+}
+
+const config: LumaConfig = makeConfig({ forcePrivate: false });
 
 function event(overrides: Partial<LumaSyncEvent> = {}): LumaSyncEvent {
   return {
@@ -103,10 +125,89 @@ beforeEach(() => {
   mockPrisma.lumaEvent.update.mockResolvedValue({});
 });
 
+describe('getLumaConfig', () => {
+  it('reads per-chapter credentials keyed by chapter slug and normalizes hyphens', () => {
+    const parsed = getLumaConfig({
+      LUMA_CHAPTER_SLUGS: 'boston, san-francisco, missing-key',
+      LUMA_API_KEY_BOSTON: 'key-boston',
+      LUMA_WEBHOOK_SECRET_BOSTON: 'whsec_boston',
+      LUMA_API_KEY_SAN_FRANCISCO: 'key-sf',
+      LUMA_WEBHOOK_SECRET_SAN_FRANCISCO: 'whsec_sf',
+      LUMA_FORCE_PRIVATE: 'false',
+      LUMA_FORCE_PRIVATE_SAN_FRANCISCO: 'true',
+    });
+
+    expect(getLumaChapterConfig('boston', parsed)).toEqual({
+      chapterSlug: 'boston',
+      apiKey: 'key-boston',
+      webhookSecret: 'whsec_boston',
+      baseUrl: 'https://public-api.luma.com',
+      forcePrivate: false,
+    });
+    expect(getLumaChapterConfig('san-francisco', parsed)).toEqual({
+      chapterSlug: 'san-francisco',
+      apiKey: 'key-sf',
+      webhookSecret: 'whsec_sf',
+      baseUrl: 'https://public-api.luma.com',
+      forcePrivate: true,
+    });
+    expect(getLumaChapterConfig('missing-key', parsed)).toBeNull();
+  });
+
+  it('defaults forcePrivate to true unless LUMA_FORCE_PRIVATE is explicitly false', () => {
+    const base = {
+      LUMA_CHAPTER_SLUGS: 'boston',
+      LUMA_API_KEY_BOSTON: 'key',
+    };
+    expect(
+      getLumaChapterConfig('boston', getLumaConfig(base))?.forcePrivate
+    ).toBe(true);
+    expect(
+      getLumaChapterConfig(
+        'boston',
+        getLumaConfig({ ...base, LUMA_FORCE_PRIVATE: '' })
+      )?.forcePrivate
+    ).toBe(true);
+    expect(
+      getLumaChapterConfig(
+        'boston',
+        getLumaConfig({ ...base, LUMA_FORCE_PRIVATE: 'true' })
+      )?.forcePrivate
+    ).toBe(true);
+    expect(
+      getLumaChapterConfig(
+        'boston',
+        getLumaConfig({ ...base, LUMA_FORCE_PRIVATE: 'yes' })
+      )?.forcePrivate
+    ).toBe(true);
+    expect(
+      getLumaChapterConfig(
+        'boston',
+        getLumaConfig({ ...base, LUMA_FORCE_PRIVATE: 'false' })
+      )?.forcePrivate
+    ).toBe(false);
+    expect(
+      getLumaChapterConfig(
+        'boston',
+        getLumaConfig({ ...base, LUMA_FORCE_PRIVATE: ' FALSE ' })
+      )?.forcePrivate
+    ).toBe(false);
+  });
+});
+
 describe('buildLumaEventFields', () => {
-  it('builds a public, approval-ready Luma event without approved-only details', () => {
+  it('defaults to private (unlisted) while keeping registration open when forcePrivate is not false', () => {
     const fields = buildLumaEventFields(event(), {
       questions: questionFields as never,
+    });
+    expect(fields.visibility).toBe('private');
+    expect(fields.registration_open).toBe(true);
+  });
+
+  it('builds a public, approval-ready Luma event without approved-only details when forcePrivate is false', () => {
+    const fields = buildLumaEventFields(event(), {
+      questions: questionFields as never,
+      forcePrivate: false,
     });
     expect(fields).toMatchObject({
       name: 'Sundai Hack',
@@ -197,7 +298,10 @@ describe('syncEventToLuma', () => {
   it('skips chapters that are not turned on and drafts that were never published', async () => {
     const client = fakeClient();
     mockPrisma.event.findUnique.mockResolvedValueOnce(
-      event({ chapterId: 'nyc' })
+      event({
+        chapterId: 'nyc-uuid',
+        chapter: { slug: 'nyc', status: 'ACTIVE', accessMode: 'PUBLIC' },
+      })
     );
     await expect(
       syncEventToLuma('event-1', { config, client: client as never })
@@ -228,7 +332,7 @@ describe('syncEventToLuma', () => {
       select: { id: true },
     });
     expect(client.createEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Sundai Hack' }),
+      expect.objectContaining({ name: 'Sundai Hack', visibility: 'public' }),
       [{ name: 'Standard', type: 'free', require_approval: true }]
     );
     expect(mockPrisma.lumaEvent.update).toHaveBeenCalledWith({
@@ -241,6 +345,27 @@ describe('syncEventToLuma', () => {
         syncError: null,
       }),
     });
+  });
+
+  it('creates an unlisted (private) Luma event with registration open when forcePrivate is true', async () => {
+    const client = fakeClient();
+    mockPrisma.event.findUnique.mockResolvedValue(event());
+
+    await expect(
+      syncEventToLuma('event-1', {
+        config: makeConfig({ forcePrivate: true }),
+        client: client as never,
+      })
+    ).resolves.toEqual({ status: 'created', lumaEventId: 'evt-luma-1' });
+
+    expect(client.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Sundai Hack',
+        visibility: 'private',
+        registration_open: true,
+      }),
+      [{ name: 'Standard', type: 'free', require_approval: true }]
+    );
   });
 
   it('does not create a second Luma event while another sync holds the claim', async () => {
@@ -420,6 +545,7 @@ describe('closeLumaEventBeforeDelete', () => {
     const client = fakeClient();
     mockPrisma.lumaEvent.findUnique.mockResolvedValue({
       lumaEventId: 'evt-luma-1',
+      event: { chapter: { slug: 'boston' } },
     });
 
     await closeLumaEventBeforeDelete('event-1', {

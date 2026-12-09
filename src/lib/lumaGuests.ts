@@ -12,7 +12,9 @@ import {
 } from '@/lib/hackerEmailProfiles';
 import {
   createLumaClient,
+  getLumaChapterConfig,
   getLumaConfig,
+  normalizeLumaChapterSlug,
   type LumaClient,
   type LumaConfig,
   type LumaGuest,
@@ -101,6 +103,8 @@ export async function processLumaGuest(input: {
   lumaEventId: string;
   guest: LumaGuest;
   ownChange?: boolean;
+  /** When set (e.g. by a chapter webhook), ignores events from other chapters. */
+  expectedChapterSlug?: string;
 }): Promise<LumaGuestResult> {
   const { guest } = input;
   if (!isValidGuest(guest)) return { outcome: 'INVALID_GUEST' };
@@ -113,11 +117,19 @@ export async function processLumaGuest(input: {
           id: true,
           applicationMode: true,
           applicationRequired: true,
+          chapter: { select: { slug: true } },
         },
       },
     },
   });
   if (!lumaEvent) return { outcome: 'EVENT_NOT_LINKED' };
+  if (
+    input.expectedChapterSlug &&
+    normalizeLumaChapterSlug(lumaEvent.event.chapter.slug) !==
+      normalizeLumaChapterSlug(input.expectedChapterSlug)
+  ) {
+    return { outcome: 'EVENT_NOT_LINKED' };
+  }
   const event = lumaEvent.event;
 
   const linkedGuest = await prisma.lumaGuest.findUnique({
@@ -307,9 +319,11 @@ export async function reconcileLumaEvent(
   const config =
     dependencies.config === undefined ? getLumaConfig() : dependencies.config;
   if (!config) return null;
-  const client = dependencies.client ?? createLumaClient(config);
 
-  const eventResult = await syncEventToLuma(eventId, { config, client });
+  const eventResult = await syncEventToLuma(eventId, {
+    config,
+    client: dependencies.client,
+  });
   const result: LumaReconcileResult = {
     event: eventResult,
     guests: {},
@@ -317,9 +331,18 @@ export async function reconcileLumaEvent(
   };
   const lumaEvent = await prisma.lumaEvent.findUnique({
     where: { eventId },
-    select: { lumaEventId: true },
+    select: {
+      lumaEventId: true,
+      event: { select: { chapter: { select: { slug: true } } } },
+    },
   });
   if (!lumaEvent || lumaEvent.lumaEventId.startsWith('pending:')) return result;
+  const chapterConfig = getLumaChapterConfig(
+    lumaEvent.event.chapter.slug,
+    config
+  );
+  if (!chapterConfig) return result;
+  const client = dependencies.client ?? createLumaClient(chapterConfig);
 
   try {
     const guests = await client.listAllGuests(lumaEvent.lumaEventId);
@@ -370,9 +393,11 @@ export async function listLumaReconcileEventIds(
   config: LumaConfig,
   now: Date = new Date()
 ): Promise<string[]> {
+  const chapterSlugs = Array.from(config.chapters.keys());
+  if (chapterSlugs.length === 0) return [];
   const events = await prisma.event.findMany({
     where: {
-      chapterId: { in: Array.from(config.chapterIds) },
+      chapter: { slug: { in: chapterSlugs } },
       startTime: { gte: new Date(now.getTime() - RECONCILE_AFTER_START_MS) },
       OR: [
         { lumaEvent: { isNot: null } },
@@ -393,6 +418,7 @@ export type LumaEventStatus = {
   configured: boolean;
   chapterEnabled: boolean;
   publishable: boolean;
+  forcePrivate: boolean;
   lumaEvent: {
     url: string | null;
     syncedAt: Date | null;
@@ -419,7 +445,7 @@ export async function loadLumaEventStatus(
       chapterId: true,
       status: true,
       visibility: true,
-      chapter: { select: { status: true, accessMode: true } },
+      chapter: { select: { slug: true, status: true, accessMode: true } },
       lumaEvent: {
         select: {
           lumaEventId: true,
@@ -454,14 +480,18 @@ export async function loadLumaEventStatus(
         ])
       : [0, 0, 0];
 
+  const chapterConfig = getLumaChapterConfig(event.chapter.slug, config);
+
   return {
     configured: !!config,
-    chapterEnabled: !!config?.chapterIds.has(event.chapterId),
+    chapterEnabled: !!chapterConfig,
     publishable:
       event.status === 'PUBLISHED' &&
       event.visibility === 'PUBLIC' &&
       event.chapter.status === 'ACTIVE' &&
       event.chapter.accessMode === 'PUBLIC',
+    forcePrivate:
+      chapterConfig?.forcePrivate ?? config?.defaultForcePrivate ?? true,
     lumaEvent: link
       ? {
           url: link.url,

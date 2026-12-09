@@ -2,45 +2,118 @@
  * A small client for the Luma public API (https://docs.luma.com).
  *
  * Luma API access needs a Luma Plus calendar. Each API key belongs to one
- * calendar, so every chapter listed in LUMA_CHAPTER_IDS publishes to the
- * calendar that owns LUMA_API_KEY.
+ * calendar, so Sundai configures credentials per chapter slug:
+ *   LUMA_CHAPTER_SLUGS=boston,nyc
+ *   LUMA_API_KEY_BOSTON=...
+ *   LUMA_WEBHOOK_SECRET_BOSTON=whsec_...
+ *   LUMA_API_KEY_NYC=...
+ *   LUMA_WEBHOOK_SECRET_NYC=whsec_...
  */
 
 const DEFAULT_LUMA_API_BASE_URL = 'https://public-api.luma.com';
 const LUMA_REQUEST_TIMEOUT_MS = 10_000;
 const LUMA_GUEST_PAGE_SIZE = 100;
 
-export type LumaConfig = {
+export type LumaChapterConfig = {
+  chapterSlug: string;
   apiKey: string;
   webhookSecret: string | null;
   baseUrl: string;
-  chapterIds: ReadonlySet<string>;
+  /**
+   * Keeps synced Luma events unlisted (visibility: 'private') so dev and
+   * preview environments never publish test events to a public Luma calendar.
+   * Defaults to true; set LUMA_FORCE_PRIVATE=false (or
+   * LUMA_FORCE_PRIVATE_<SLUG>=false) in production.
+   */
+  forcePrivate: boolean;
 };
 
+export type LumaConfig = {
+  /** Map from normalized (lowercase) chapter slug to its Luma calendar config. */
+  chapters: ReadonlyMap<string, LumaChapterConfig>;
+  baseUrl: string;
+  defaultForcePrivate: boolean;
+};
+
+export function normalizeLumaChapterSlug(slug: string): string {
+  return slug.trim().toLowerCase();
+}
+
 /**
- * Reads the Luma settings. Returns null when the integration is off: no API key,
- * or no chapter opted in.
+ * Converts a chapter slug (e.g. "san-francisco") to the env var suffix
+ * ("SAN_FRANCISCO") used for LUMA_API_KEY_<SLUG> and LUMA_WEBHOOK_SECRET_<SLUG>.
+ */
+export function lumaChapterEnvSuffix(chapterSlug: string): string {
+  return chapterSlug
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function parseForcePrivate(
+  chapterValue: string | undefined,
+  globalValue: string | undefined
+): boolean {
+  const effective =
+    chapterValue !== undefined && chapterValue.trim() !== ''
+      ? chapterValue
+      : globalValue;
+  return effective?.trim().toLowerCase() !== 'false';
+}
+
+/**
+ * Reads per-chapter Luma settings keyed by chapter slug. Returns null when no
+ * chapter has Luma enabled with an API key.
  */
 export function getLumaConfig(
   env: Record<string, string | undefined> = process.env
 ): LumaConfig | null {
-  const apiKey = env.LUMA_API_KEY?.trim();
-  const chapterIds = new Set(
-    (env.LUMA_CHAPTER_IDS ?? '')
-      .split(',')
-      .map(value => value.trim())
-      .filter(Boolean)
-  );
-  if (!apiKey || chapterIds.size === 0) return null;
+  const slugs = (env.LUMA_CHAPTER_SLUGS ?? '')
+    .split(',')
+    .map(normalizeLumaChapterSlug)
+    .filter(Boolean);
+  if (slugs.length === 0) return null;
 
-  return {
-    apiKey,
-    webhookSecret: env.LUMA_WEBHOOK_SECRET?.trim() || null,
-    baseUrl: (
-      env.LUMA_API_BASE_URL?.trim() || DEFAULT_LUMA_API_BASE_URL
-    ).replace(/\/+$/, ''),
-    chapterIds,
-  };
+  const baseUrl = (
+    env.LUMA_API_BASE_URL?.trim() || DEFAULT_LUMA_API_BASE_URL
+  ).replace(/\/+$/, '');
+  const defaultForcePrivate = parseForcePrivate(
+    undefined,
+    env.LUMA_FORCE_PRIVATE
+  );
+
+  const chapters = new Map<string, LumaChapterConfig>();
+  for (const slug of slugs) {
+    const suffix = lumaChapterEnvSuffix(slug);
+    if (!suffix) continue;
+    const apiKey = env[`LUMA_API_KEY_${suffix}`]?.trim();
+    if (!apiKey) continue;
+    const webhookSecret = env[`LUMA_WEBHOOK_SECRET_${suffix}`]?.trim() || null;
+    const forcePrivate = parseForcePrivate(
+      env[`LUMA_FORCE_PRIVATE_${suffix}`],
+      env.LUMA_FORCE_PRIVATE
+    );
+    chapters.set(slug, {
+      chapterSlug: slug,
+      apiKey,
+      webhookSecret,
+      baseUrl,
+      forcePrivate,
+    });
+  }
+
+  if (chapters.size === 0) return null;
+
+  return { chapters, baseUrl, defaultForcePrivate };
+}
+
+export function getLumaChapterConfig(
+  chapterSlug: string,
+  config: LumaConfig | null = getLumaConfig()
+): LumaChapterConfig | null {
+  if (!config) return null;
+  return config.chapters.get(normalizeLumaChapterSlug(chapterSlug)) ?? null;
 }
 
 export class LumaApiError extends Error {
@@ -149,7 +222,7 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 export type LumaClient = ReturnType<typeof createLumaClient>;
 
 export function createLumaClient(
-  config: Pick<LumaConfig, 'apiKey' | 'baseUrl'>,
+  config: Pick<LumaChapterConfig, 'apiKey' | 'baseUrl'>,
   fetchImpl: FetchLike = fetch
 ) {
   async function request<T>(

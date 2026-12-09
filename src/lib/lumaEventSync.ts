@@ -7,6 +7,7 @@ import { fetchMergedApplicationTemplate } from '@/lib/applicationTemplateQueries
 import { DEFAULT_EVENT_MESSAGES } from '@/lib/eventMessageDefaults';
 import {
   createLumaClient,
+  getLumaChapterConfig,
   getLumaConfig,
   type LumaClient,
   type LumaConfig,
@@ -113,10 +114,12 @@ export function buildLumaEventFields(
   options: {
     questions: readonly TemplateFieldDefinition[];
     coverUrl?: string | null;
+    forcePrivate?: boolean;
   }
 ): LumaEventFields {
   const eventUrl = sundaiEventUrl(event);
   const publishable = isLumaPublishable(event);
+  const forcePrivate = options.forcePrivate ?? true;
   const description = stripForeignMarkdownImages(
     event.description ?? ''
   ).trim();
@@ -142,7 +145,7 @@ export function buildLumaEventFields(
     ]
       .filter(Boolean)
       .join('\n\n'),
-    visibility: publishable ? 'public' : 'private',
+    visibility: publishable && !forcePrivate ? 'public' : 'private',
     registration_open: publishable && event.applicationsOpen,
     // Sundai manages capacity and the waitlist, so Luma gets no capacity limit.
     show_guest_list: false,
@@ -322,7 +325,8 @@ export async function syncEventToLuma(
     select: lumaSyncEventSelect,
   });
   if (!event) return { status: 'skipped', reason: 'EVENT_NOT_FOUND' };
-  if (!config.chapterIds.has(event.chapterId)) {
+  const chapterConfig = getLumaChapterConfig(event.chapter.slug, config);
+  if (!chapterConfig) {
     return { status: 'skipped', reason: 'CHAPTER_NOT_ENABLED' };
   }
   const link =
@@ -333,7 +337,7 @@ export async function syncEventToLuma(
     return { status: 'skipped', reason: 'EVENT_NOT_PUBLIC' };
   }
 
-  const client = dependencies.client ?? createLumaClient(config);
+  const client = dependencies.client ?? createLumaClient(chapterConfig);
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   let claimId: string | null = null;
 
@@ -346,6 +350,7 @@ export async function syncEventToLuma(
     const fields = buildLumaEventFields(event, {
       questions,
       coverUrl: cover.coverUrl,
+      forcePrivate: chapterConfig.forcePrivate,
     });
     const hash = payloadHash(fields, requireApproval);
 
@@ -455,11 +460,18 @@ export async function closeLumaEventBeforeDelete(
   if (!config) return;
   const link = await prisma.lumaEvent.findUnique({
     where: { eventId },
-    select: { lumaEventId: true },
+    select: {
+      lumaEventId: true,
+      event: { select: { chapter: { select: { slug: true } } } },
+    },
   });
   if (!link || isPendingClaim(link.lumaEventId)) return;
+  const chapterConfig = getLumaChapterConfig(link.event.chapter.slug, config);
+  if (!chapterConfig) return;
   try {
-    await (dependencies.client ?? createLumaClient(config)).updateEvent(
+    await (
+      dependencies.client ?? createLumaClient(chapterConfig)
+    ).updateEvent(
       link.lumaEventId,
       { registration_open: false, visibility: 'private' },
       { suppressEmail: true }

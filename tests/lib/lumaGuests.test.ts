@@ -65,6 +65,7 @@ const event = {
   id: 'event-1',
   applicationMode: 'REQUIRES_APPROVAL',
   applicationRequired: true,
+  chapter: { slug: 'boston' },
 };
 
 function guest(overrides = {}) {
@@ -275,14 +276,34 @@ describe('processLumaGuest for a linked guest', () => {
     expect(mockCancelPublicEventRegistration).not.toHaveBeenCalled();
     expect(mockRecordLumaEventRegistration).not.toHaveBeenCalled();
   });
+
+  it('ignores events that belong to a different chapter than the webhook', async () => {
+    const result = await processLumaGuest({
+      lumaEventId: 'evt-1',
+      guest: guest(),
+      expectedChapterSlug: 'nyc',
+    });
+    expect(result).toEqual({ outcome: 'EVENT_NOT_LINKED' });
+    expect(mockRecordLumaEventRegistration).not.toHaveBeenCalled();
+  });
 });
 
 describe('reconcileLumaEvent', () => {
   const config = {
-    apiKey: 'test-key',
-    webhookSecret: null,
     baseUrl: 'https://luma.test',
-    chapterIds: new Set(['boston']),
+    defaultForcePrivate: true,
+    chapters: new Map([
+      [
+        'boston',
+        {
+          chapterSlug: 'boston',
+          apiKey: 'test-key',
+          webhookSecret: null,
+          baseUrl: 'https://luma.test',
+          forcePrivate: true,
+        },
+      ],
+    ]),
   };
 
   it('imports missed guests and silently corrects Luma statuses', async () => {
@@ -291,7 +312,10 @@ describe('reconcileLumaEvent', () => {
       lumaEventId: 'evt-1',
     });
     mockPrisma.lumaEvent.findUnique
-      .mockResolvedValueOnce({ lumaEventId: 'evt-1' })
+      .mockResolvedValueOnce({
+        lumaEventId: 'evt-1',
+        event: { chapter: { slug: 'boston' } },
+      })
       .mockResolvedValue({ event });
     mockRecordLumaEventRegistration.mockResolvedValue({
       action: 'BLOCKED',

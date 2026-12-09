@@ -12,6 +12,7 @@ type LumaEventStatus = {
   configured: boolean;
   chapterEnabled: boolean;
   publishable: boolean;
+  forcePrivate: boolean;
   lumaEvent: {
     url: string | null;
     syncedAt: string | null;
@@ -150,6 +151,11 @@ export default function LumaSyncPanel({
               ) : (
                 <ManagementBadge tone="success">Synced</ManagementBadge>
               )}
+              {status.forcePrivate && (
+                <ManagementBadge tone="warning">
+                  Private (unlisted)
+                </ManagementBadge>
+              )}
               <span className={classes.mutedText}>
                 {formatSyncedAt(lumaEvent.syncedAt)}
               </span>
@@ -164,6 +170,12 @@ export default function LumaSyncPanel({
                 </a>
               )}
             </div>
+            {status.forcePrivate && status.publishable && (
+              <p className={`text-sm ${classes.mutedText}`}>
+                Luma private mode is on, so this Luma event stays unlisted and
+                is accessible only by its direct link.
+              </p>
+            )}
             {!status.publishable && (
               <p className={`text-sm ${classes.mutedText}`}>
                 This event is not published and public, so Luma registration is

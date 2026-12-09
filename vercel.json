@@ -31,7 +31,7 @@
   "crons": [
     {
       "path": "/api/cron/luma-sync",
-      "schedule": "0 10 * * *"
+      "schedule": "0 * * * *"
     }
   ]
 }

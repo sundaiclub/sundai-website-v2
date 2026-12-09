@@ -23,8 +23,8 @@ describe('GET /api/cron/luma-sync', () => {
     process.env = {
       ...originalEnv,
       CRON_SECRET: 'cron-secret',
-      LUMA_API_KEY: 'test-key',
-      LUMA_CHAPTER_IDS: 'boston',
+      LUMA_CHAPTER_SLUGS: 'boston',
+      LUMA_API_KEY_BOSTON: 'test-key',
     };
   });
 
@@ -41,7 +41,7 @@ describe('GET /api/cron/luma-sync', () => {
   });
 
   it('skips when Luma is not configured', async () => {
-    delete process.env.LUMA_API_KEY;
+    delete process.env.LUMA_API_KEY_BOSTON;
     const response = await GET(cronRequest('Bearer cron-secret'));
     await expect(response.json()).resolves.toEqual({
       skipped: 'LUMA_NOT_CONFIGURED',

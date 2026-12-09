@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import {
   createLumaClient,
+  getLumaChapterConfig,
   getLumaConfig,
   type LumaClient,
   type LumaConfig,
@@ -110,6 +111,7 @@ export async function pushRegistrationStatusToLuma(
               confirmationMessage: true,
               waitlistMessage: true,
               declineMessage: true,
+              chapter: { select: { slug: true } },
             },
           },
         },
@@ -117,6 +119,12 @@ export async function pushRegistrationStatusToLuma(
     },
   });
   if (!lumaGuest) return 'NOT_LINKED';
+
+  const chapterConfig = getLumaChapterConfig(
+    lumaGuest.registration.event.chapter.slug,
+    config
+  );
+  if (!chapterConfig) return 'SKIPPED';
 
   const status = lumaStatusForRegistration(lumaGuest.registration.status);
   if (status === lumaGuest.approvalStatus) return 'UNCHANGED';
@@ -126,7 +134,9 @@ export async function pushRegistrationStatusToLuma(
     lumaGuest.registration.status === 'BLOCKED';
   const sendEmail = options.sendEmail && !silent;
   try {
-    await (dependencies.client ?? createLumaClient(config)).updateGuestStatus({
+    await (
+      dependencies.client ?? createLumaClient(chapterConfig)
+    ).updateGuestStatus({
       lumaEventId: lumaGuest.lumaEventId,
       lumaGuestId: lumaGuest.lumaGuestId,
       status,

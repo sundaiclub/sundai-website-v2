@@ -44,19 +44,35 @@ Other rules:
 
 ## Setup
 
-1. Use a Luma calendar with **Luma Plus** (needed for the API and webhooks).
-2. Create an API key at `luma.com/calendar/manage/api-keys`. Set
-   `LUMA_API_KEY`.
-3. Set `LUMA_CHAPTER_IDS` to the chapter IDs that publish to this calendar,
-   for example `boston`. Other chapters are not affected.
-4. In Luma, **Settings > Developer**, add a webhook to
-   `https://<site>/api/webhooks/luma` for `guest.registered` and
-   `guest.updated`. Set `LUMA_WEBHOOK_SECRET` to its `whsec_...` secret.
-5. Set `CRON_SECRET` to a random value. Vercel Cron calls
-   `/api/cron/luma-sync` daily to import guests whose webhooks failed and to
-   fix Luma statuses. On a Vercel Pro plan, the schedule in `vercel.json` can
-   run more often (for example `*/15 * * * *`).
-6. Run the migration `20261201120000_luma_integration`.
+Each chapter has its own Luma calendar and credentials, keyed by the chapter's
+URL **slug** (`Chapter.slug`, e.g. `boston`, `nyc`, `san-francisco`). Env var
+suffixes convert the slug to `UPPER_SNAKE_CASE` (`boston` -> `BOSTON`,
+`san-francisco` -> `SAN_FRANCISCO`). Store all keys only in Vercel Environment
+Variables (or local gitignored `.env`), never in code.
+
+1. Use a Luma calendar with **Luma Plus** (needed for the API and webhooks) for
+   each chapter you want to connect.
+2. Set `LUMA_CHAPTER_SLUGS` to the comma-separated chapter slugs to enable, for
+   example `boston` or `boston,nyc`. Other chapters are not affected.
+3. For each enabled chapter, create an API key at
+   `luma.com/calendar/manage/api-keys` on that chapter's calendar and set
+   `LUMA_API_KEY_<SLUG>` (e.g. `LUMA_API_KEY_BOSTON`).
+4. By default, `LUMA_FORCE_PRIVATE` is `true`, so every synced Luma event is
+   created as **private** (unlisted, hidden from the public calendar, and
+   accessible only by its direct link). Leave it unset or `true` in local and
+   preview environments; set `LUMA_FORCE_PRIVATE=false` in production when you
+   want events listed publicly on the Luma calendar. You can also override it
+   for one chapter with `LUMA_FORCE_PRIVATE_<SLUG>` (for example, keep a new
+   chapter private in production while testing it).
+5. In each chapter's Luma calendar under **Settings > Developer**, add a webhook
+   to `https://<site>/api/webhooks/luma/<chapter-slug>` (for example
+   `https://www.sundai.club/api/webhooks/luma/boston`) for `guest.registered`
+   and `guest.updated`. Set `LUMA_WEBHOOK_SECRET_<SLUG>` to its `whsec_...`
+   secret.
+6. Set `CRON_SECRET` to a random value. Vercel Cron calls
+   `/api/cron/luma-sync` hourly (`0 * * * *` in `vercel.json`) to import
+   guests whose webhooks failed and to fix Luma statuses.
+7. Run the migration `20261201120000_luma_integration`.
 
 Organizers see the Luma link and sync health on the event workspace overview.
 **Sync with Luma now** runs the same reconciliation as the cron job for one
@@ -77,7 +93,8 @@ by Luma data, because Luma does not verify email addresses.
 ## Before going live
 
 These were not verifiable from Luma's documentation and should be checked with
-a test event on the real calendar:
+a test event on the real calendar (with `LUMA_FORCE_PRIVATE` left at its default
+`true` so the test event stays unlisted):
 
 - Luma accepts Sundai's application questions in `registration_questions`,
   including Sundai's question IDs. If Luma rejects the questions, the Luma
