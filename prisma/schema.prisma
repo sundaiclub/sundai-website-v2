@@ -383,6 +383,7 @@ enum EventRegistrationSource {
   INTERNAL
   WEBSITE
   IMPORT
+  LUMA
 }
 
 enum BanFlagStatus {
@@ -477,6 +478,7 @@ model Event {
   judges                        EventJudge[]
   judgingSubmissions            JudgingSubmission[]
   ideas                         EventIdea[]
+  lumaEvent                     LumaEvent?
   createdAt                     DateTime                 @default(now())
   updatedAt                     DateTime                 @updatedAt
 
@@ -671,6 +673,7 @@ model EventRegistration {
   updatedAt               DateTime                      @updatedAt
   audits                  EventRegistrationAudit[]
   communicationRecipients EventCommunicationRecipient[]
+  lumaGuest               LumaGuest?
 
   @@unique([eventId, hackerId])
   @@index([eventId, status])
@@ -678,6 +681,60 @@ model EventRegistration {
   @@index([eventId, status, cancelledAt])
   @@index([eventId, status, waitlistedAt])
   @@index([hackerId, status])
+}
+
+// The Luma event that mirrors a Sundai event. Sundai stays the source of truth
+// for event details and registration decisions.
+model LumaEvent {
+  id              String      @id @default(uuid())
+  event           Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventId         String      @unique
+  lumaEventId     String      @unique
+  url             String?
+  // Hash of the last event details sent to Luma, so unchanged edits skip the API.
+  payloadHash     String?
+  // Whether the Luma ticket requires host approval, as last sent to Luma.
+  requireApproval Boolean?
+  // The Sundai image last copied to Luma's CDN, and its Luma URL.
+  coverSourceUrl  String?
+  coverUrl        String?
+  syncedAt        DateTime?
+  syncError       String?
+  guests          LumaGuest[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Links a Luma guest to the Sundai registration created for them.
+model LumaGuest {
+  id             String            @id @default(uuid())
+  lumaEvent      LumaEvent         @relation(fields: [lumaEventId], references: [lumaEventId], onDelete: Cascade)
+  lumaEventId    String
+  lumaGuestId    String            @unique
+  registration   EventRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  registrationId String            @unique
+  // The guest's approval status in Luma, as last received from or sent to Luma.
+  approvalStatus String
+  syncedAt       DateTime?
+  syncError      String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([lumaEventId])
+}
+
+// One row per Luma webhook delivery, keyed by the Webhook-Id header, so retried
+// deliveries are processed once. Raw payloads are not stored.
+model LumaWebhookDelivery {
+  id          String    @id
+  type        String
+  lumaEventId String?
+  outcome     String?
+  error       String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([lumaEventId, receivedAt])
 }
 
 model EventRegistrationAudit {

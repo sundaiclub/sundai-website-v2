@@ -35,6 +35,10 @@ import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
 import { approveEventStaffRegistrations } from '@/lib/eventStaffRegistrations';
 import { sendCheckInTickets } from '@/lib/eventCheckInTickets';
 import {
+  closeLumaEventBeforeDelete,
+  scheduleLumaEventSync,
+} from '@/lib/lumaEventSync';
+import {
   EventDateTimeInputError,
   parseEventDateTimeInput,
   parseOptionalEventDateTimeInput,
@@ -657,6 +661,7 @@ export async function PATCH(
     if (event && trackAttendance === true && !existingEvent.trackAttendance) {
       await sendCheckInTickets({ eventId: event.id, actorId: user.id });
     }
+    scheduleLumaEventSync(params.eventId);
 
     return privateJson(event);
   } catch (error) {
@@ -709,6 +714,8 @@ export async function DELETE(
         { status: 409 }
       );
     }
+
+    await closeLumaEventBeforeDelete(event.id);
 
     const pitchSessions = await prisma.pitchSession.findMany({
       where: { eventId: event.id },
