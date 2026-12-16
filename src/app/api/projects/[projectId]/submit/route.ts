@@ -107,6 +107,7 @@ export async function PATCH(
       return NextResponse.json(updatedProject);
     }
 
+    const now = new Date();
     const requestedEventIds = [...eventIds, ...removedEventIds];
     const accessibleEvents = await prisma.event.findMany({
       where: {
@@ -115,12 +116,15 @@ export async function PATCH(
         AND: [
           {
             OR: [
-              { id: { in: removedEventIds } },
+              {
+                id: { in: removedEventIds },
+                ...(isAdmin ? {} : { projectsHidden: false }),
+              },
               // Retain existing published participation when saving later edits.
               ...(project.status === 'APPROVED'
                 ? [{ projects: { some: { projectId: params.projectId } } }]
                 : []),
-              projectEventWindowWhere(new Date()),
+              projectEventWindowWhere(now),
             ],
           },
         ],
@@ -174,7 +178,6 @@ export async function PATCH(
         : [];
     const pitchEntryIdsToRemove = pitchEntriesToRemove.map(entry => entry.id);
 
-    const now = new Date();
     const pitchSessions =
       status === 'APPROVED'
         ? events.flatMap(event => {
@@ -227,6 +230,9 @@ export async function PATCH(
               where: {
                 projectId: params.projectId,
                 eventId: { notIn: eventIds },
+                // Only clear links for events still in their open window so
+                // closed (and potentially hidden) event links are preserved.
+                event: projectEventWindowWhere(now),
               },
             }),
           ]
