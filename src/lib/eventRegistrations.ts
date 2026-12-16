@@ -2,7 +2,8 @@ import prisma from './prisma';
 import { Prisma } from '@prisma/client';
 import { fetchMergedApplicationTemplate } from '@/lib/applicationTemplateQueries';
 import { BLOCKED_REGISTRATION_MESSAGE } from '@/lib/moderation';
-import { notifyEventDecision } from '@/lib/eventDecisionNotifications';
+import { announceRegistrationDecision } from '@/lib/registrationAnnouncements';
+import { scheduleLumaStatusPush } from '@/lib/lumaStatusPush';
 import { phoneNumberForStorage } from '@/lib/phoneNumbers';
 import { SMS_CONSENT_CONFIGURED, SMS_CONSENT_VERSION } from '@/lib/smsConsent';
 import { normalizeHttpsUrl } from '@/lib/httpsUrls';
@@ -140,6 +141,20 @@ export type CancelPublicEventRegistrationInput = {
   eventId: EntityId;
   hackerId: EntityId;
   cancelledById?: EntityId;
+  /** Where the applicant cancelled: on Sundai, or by leaving the Luma event. */
+  source?: 'WEBSITE' | 'LUMA';
+};
+
+export type RecordLumaEventRegistrationInput = {
+  eventId: EntityId;
+  hackerId: EntityId;
+  answersJson: JsonObject;
+  templateSnapshotJson: TemplateFieldDefinition[];
+};
+
+export type RecordLumaEventRegistrationResult = {
+  registration: EventRegistrationRecord;
+  action: 'CREATED' | 'REOPENED' | 'BLOCKED' | 'EXISTING';
 };
 
 export type WaitlistAutoPromotionInput = {
@@ -301,7 +316,13 @@ type TransactionDb = Pick<
   | 'chapterMembership'
 >;
 
-function createEventManagementClient(
+export type { EventManagementPrismaClient };
+
+/**
+ * Wraps a Prisma transaction client so the registration functions in this file
+ * run inside the caller's transaction.
+ */
+export function createEventManagementClient(
   db: TransactionDb
 ): EventManagementPrismaClient {
   const adapter: EventManagementPrismaClient = {
@@ -655,6 +676,104 @@ export async function submitPublicEventRegistration(
   });
 }
 
+/**
+ * Records a registration made on Luma. It follows the website rules: banned
+ * members are blocked, and the event's application mode sets the first status.
+ * It does not check whether applications are open, because the applicant
+ * already registered on Luma, and it does not change the member's profile or
+ * notification settings. An existing registration is kept as it is, except
+ * that a cancelled one is reopened.
+ */
+export async function recordLumaEventRegistration(
+  input: RecordLumaEventRegistrationInput,
+  db: EventManagementPrismaClient = client
+): Promise<RecordLumaEventRegistrationResult | null> {
+  return db.$transaction(async tx => {
+    const event = (await tx.event.findUnique({
+      where: { id: input.eventId },
+      select: { id: true, applicationMode: true },
+    })) as { id: EntityId; applicationMode: EventApplicationMode } | null;
+    if (!event) return null;
+
+    const existingRegistration = await findCurrentUserEventRegistration(
+      input.eventId,
+      input.hackerId,
+      tx
+    );
+    const isBanned =
+      (await getActiveBannedHackerIds([input.hackerId], tx)).length > 0;
+    if (isBanned && existingRegistration?.status !== 'BLOCKED') {
+      const registration = await createOrUpdateBlockedRegistration(
+        {
+          eventId: input.eventId,
+          hackerId: input.hackerId,
+          existingRegistration,
+          source: 'LUMA',
+        },
+        tx
+      );
+      return { registration, action: 'BLOCKED' };
+    }
+    if (existingRegistration && existingRegistration.status !== 'CANCELLED') {
+      return { registration: existingRegistration, action: 'EXISTING' };
+    }
+
+    const toStatus = getInitialPublicRegistrationStatus(event.applicationMode);
+    const submittedAt = new Date();
+    const registrationData = {
+      status: toStatus,
+      source: 'LUMA' as const,
+      answersJson: toNullableJsonInput(input.answersJson),
+      templateSnapshotJson: toNullableJsonInput(input.templateSnapshotJson),
+      publicSafeMessage: null,
+      decidedById: isApplicantDecisionStatus(toStatus) ? input.hackerId : null,
+      decidedAt: isApplicantDecisionStatus(toStatus) ? submittedAt : null,
+      waitlistedAt: null,
+    };
+    const registration = existingRegistration
+      ? await tx.eventRegistration.update({
+          where: { id: existingRegistration.id },
+          data: {
+            ...registrationData,
+            submittedAt,
+            cancelledAt: null,
+            cancelledById: null,
+          },
+        })
+      : await tx.eventRegistration.create({
+          data: {
+            eventId: input.eventId,
+            hackerId: input.hackerId,
+            ...registrationData,
+            internalReviewNotes: null,
+          },
+        });
+
+    await writeEventRegistrationAudit(
+      {
+        registrationId: registration.id,
+        eventId: input.eventId,
+        actorId: input.hackerId,
+        fromStatus: existingRegistration ? 'CANCELLED' : null,
+        toStatus,
+        changeJson: {
+          action: existingRegistration
+            ? 'REAPPLY_LUMA_REGISTRATION'
+            : 'SUBMIT_LUMA_REGISTRATION',
+          source: 'LUMA',
+          applicationMode: event.applicationMode,
+        },
+      },
+      tx
+    );
+
+    return {
+      registration,
+      action: existingRegistration ? 'REOPENED' : 'CREATED',
+    };
+  });
+}
+
 export async function updatePendingPublicEventRegistration(
   input: UpdatePendingPublicEventRegistrationInput,
   db: EventManagementPrismaClient = client
@@ -797,7 +916,7 @@ export async function cancelPublicEventRegistration(
           toStatus: 'CANCELLED',
           changeJson: {
             action: 'CANCEL_PUBLIC_REGISTRATION',
-            source: 'WEBSITE',
+            source: input.source ?? 'WEBSITE',
             cancelledBySelf: cancelledById === input.hackerId,
           },
         },
@@ -827,8 +946,11 @@ export async function cancelPublicEventRegistration(
     SERIALIZABLE_TRANSACTION_OPTIONS
   );
 
+  if (result.ok) {
+    scheduleLumaStatusPush(result.registration.id, { sendEmail: false });
+  }
   if (promotedRegistrationId) {
-    await notifyEventDecision({
+    await announceRegistrationDecision({
       eventId: input.eventId,
       registrationId: promotedRegistrationId,
       status: 'APPROVED',
@@ -1078,15 +1200,17 @@ async function createOrUpdateBlockedRegistration(
     eventId: EntityId;
     hackerId: EntityId;
     existingRegistration?: EventRegistrationRecord | null;
+    source?: 'WEBSITE' | 'LUMA';
   },
   db: EventManagementPrismaClient
 ): Promise<EventRegistrationRecord> {
+  const source = input.source ?? 'WEBSITE';
   if (input.existingRegistration) {
     const registration = await db.eventRegistration.update({
       where: { id: input.existingRegistration.id },
       data: {
         status: 'BLOCKED',
-        source: 'WEBSITE',
+        source,
         publicSafeMessage: BLOCKED_REGISTRATION_MESSAGE,
       },
     });
@@ -1100,7 +1224,7 @@ async function createOrUpdateBlockedRegistration(
         toStatus: 'BLOCKED',
         changeJson: {
           action: 'BLOCK_PUBLIC_REGISTRATION',
-          source: 'WEBSITE',
+          source,
         },
       },
       db
@@ -1114,7 +1238,7 @@ async function createOrUpdateBlockedRegistration(
       eventId: input.eventId,
       hackerId: input.hackerId,
       status: 'BLOCKED',
-      source: 'WEBSITE',
+      source,
       answersJson: Prisma.DbNull,
       templateSnapshotJson: Prisma.DbNull,
       publicSafeMessage: BLOCKED_REGISTRATION_MESSAGE,
@@ -1131,7 +1255,7 @@ async function createOrUpdateBlockedRegistration(
       toStatus: 'BLOCKED',
       changeJson: {
         action: 'BLOCK_PUBLIC_REGISTRATION',
-        source: 'WEBSITE',
+        source,
       },
     },
     db

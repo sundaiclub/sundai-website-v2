@@ -716,6 +716,7 @@ describe('/api/projects/[projectId]/submit', () => {
           where: {
             projectId: mockProjectId,
             eventId: { notIn: ['event-draft'] },
+            event: expect.objectContaining({ OR: expect.any(Array) }),
           },
         });
         expect(mockPrisma.pitchProject.create).not.toHaveBeenCalled();
@@ -726,30 +727,133 @@ describe('/api/projects/[projectId]/submit', () => {
       }
     );
 
-    it('clears all event selections when saving a draft without events', async () => {
-      mockPrisma.hacker.findUnique.mockResolvedValue({
-        id: mockHackerId,
-        role: 'HACKER',
-      } as any);
-      mockPrisma.project.findUnique.mockResolvedValue({
-        status: 'DRAFT',
-        launchLeadId: mockHackerId,
-        participants: [],
-      } as any);
-      const request = new NextRequest(
-        'http://localhost/api/projects/draft/submit',
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'DRAFT', eventIds: [] }),
-        }
-      );
-      expect(
-        (await PATCH(request, { params: { projectId: mockProjectId } })).status
-      ).toBe(200);
-      expect(mockPrisma.eventProject.deleteMany).toHaveBeenCalledWith({
-        where: { projectId: mockProjectId, eventId: { notIn: [] } },
-      });
-      expect(mockPrisma.eventProject.upsert).not.toHaveBeenCalled();
+    it('clears only open event selections when saving or publishing a draft without events', async () => {
+      const now = new Date('2026-12-12T22:49:09.000Z');
+      jest.useFakeTimers().setSystemTime(now);
+      try {
+        mockPrisma.hacker.findUnique.mockResolvedValue({
+          id: mockHackerId,
+          role: 'HACKER',
+        } as any);
+        mockPrisma.project.findUnique.mockResolvedValue({
+          status: 'DRAFT',
+          launchLeadId: mockHackerId,
+          participants: [],
+        } as any);
+        const request = new NextRequest(
+          'http://localhost/api/projects/draft/submit',
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'APPROVED', eventIds: [] }),
+          }
+        );
+        expect(
+          (await PATCH(request, { params: { projectId: mockProjectId } }))
+            .status
+        ).toBe(200);
+        expect(mockPrisma.eventProject.deleteMany).toHaveBeenCalledWith({
+          where: {
+            projectId: mockProjectId,
+            eventId: { notIn: [] },
+            event: {
+              OR: [
+                {
+                  judgingEnabled: false,
+                  startTime: { lte: now },
+                  endTime: { gte: now },
+                },
+                expect.objectContaining({
+                  judgingEnabled: true,
+                  judgingAssignmentsPublishedAt: null,
+                  AND: [
+                    {
+                      OR: expect.arrayContaining([
+                        { judgingSubmissionsCloseAt: { gte: now } },
+                      ]),
+                    },
+                  ],
+                }),
+              ],
+            },
+          },
+        });
+        expect(mockPrisma.eventProject.upsert).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('restricts non-admin removal of closed hidden events while allowing site admins', async () => {
+      const now = new Date('2026-12-12T22:49:09.000Z');
+      jest.useFakeTimers().setSystemTime(now);
+      try {
+        mockPrisma.hacker.findUnique.mockResolvedValue({
+          id: mockHackerId,
+          role: 'HACKER',
+        } as any);
+        mockPrisma.project.findUnique.mockResolvedValue({
+          status: 'DRAFT',
+          launchLeadId: mockHackerId,
+          participants: [],
+        } as any);
+        (mockPrisma.event.findMany as jest.Mock).mockResolvedValue([]);
+
+        const hackerResponse = await PATCH(
+          new NextRequest('http://localhost/api/projects/draft/submit', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              status: 'APPROVED',
+              eventIds: [],
+              removedEventIds: ['hidden-closed-event'],
+            }),
+          }),
+          { params: { projectId: mockProjectId } }
+        );
+        expect(hackerResponse.status).toBe(403);
+        const hackerQuery = (mockPrisma.event.findMany as jest.Mock).mock
+          .calls[0][0];
+        expect(hackerQuery.where.AND[0].OR[0]).toEqual({
+          id: { in: ['hidden-closed-event'] },
+          projectsHidden: false,
+        });
+        expect(mockPrisma.eventProject.deleteMany).not.toHaveBeenCalled();
+
+        jest.clearAllMocks();
+        mockAuth.mockResolvedValue({ userId: mockUserId });
+        mockPrisma.hacker.findUnique.mockResolvedValue({
+          id: mockHackerId,
+          role: 'SITE_ADMIN',
+        } as any);
+        mockPrisma.project.findUnique.mockResolvedValue({
+          status: 'DRAFT',
+          launchLeadId: mockHackerId,
+          participants: [],
+        } as any);
+        (mockPrisma.event.findMany as jest.Mock).mockResolvedValue([
+          { id: 'hidden-closed-event', pitchSessions: [] },
+        ]);
+        (mockPrisma.pitchProject.findMany as jest.Mock).mockResolvedValue([]);
+
+        const adminResponse = await PATCH(
+          new NextRequest('http://localhost/api/projects/draft/submit', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              status: 'APPROVED',
+              eventIds: [],
+              removedEventIds: ['hidden-closed-event'],
+            }),
+          }),
+          { params: { projectId: mockProjectId } }
+        );
+        expect(adminResponse.status).toBe(200);
+        const adminQuery = (mockPrisma.event.findMany as jest.Mock).mock
+          .calls[0][0];
+        expect(adminQuery.where.AND[0].OR[0]).toEqual({
+          id: { in: ['hidden-closed-event'] },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('rejects a stale draft selection after the submission window closes', async () => {
@@ -782,7 +886,7 @@ describe('/api/projects/[projectId]/submit', () => {
         ).toBe(403);
         const query = (mockPrisma.event.findMany as jest.Mock).mock.calls[0][0];
         expect(query.where.AND[0].OR).toEqual([
-          { id: { in: [] } },
+          { id: { in: [] }, projectsHidden: false },
           {
             OR: [
               {

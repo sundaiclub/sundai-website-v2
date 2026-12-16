@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { requireEventSettingsManager } from '@/lib/eventManagementApi';
 import { ImageUploadError } from '@/lib/imageUploads';
 import { claimUploadedImage } from '@/lib/s3-images';
+import { scheduleLumaEventSync } from '@/lib/lumaEventSync';
 
 const ALLOWED_EVENT_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -70,6 +71,8 @@ export async function POST(
           console.error('[EVENT_IMAGE_CLEANUP]', error);
         });
     }
+
+    scheduleLumaEventSync(event.id);
 
     return NextResponse.json(updatedEvent.image);
   } catch (error) {

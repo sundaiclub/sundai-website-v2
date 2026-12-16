@@ -331,6 +331,7 @@ export function RegistrationReviewListItem({
           {!row.activeBan && !history && (
             <ManagementBadge tone="warning">New</ManagementBadge>
           )}
+          {row.source === 'LUMA' && <ManagementBadge>Luma</ManagementBadge>}
         </span>
         <span className={`block truncate text-xs ${classes.mutedText}`}>
           {[appliedAgo, history ?? 'First Sundai event']
@@ -527,6 +528,9 @@ export function RegistrationReviewDetail({
         </ManagementBadge>
         {isFirstTimeApplicant(row) && (
           <ManagementBadge tone="warning">First Sundai event</ManagementBadge>
+        )}
+        {row.source === 'LUMA' && (
+          <ManagementBadge>Registered on Luma</ManagementBadge>
         )}
       </div>
 

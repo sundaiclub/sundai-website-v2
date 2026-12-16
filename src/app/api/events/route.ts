@@ -24,6 +24,7 @@ import {
 } from '@/lib/eventDateTime';
 import { defaultVotingEndTime } from '@/lib/eventPitchTiming';
 import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
+import { scheduleLumaEventSync } from '@/lib/lumaEventSync';
 
 const MAX_EVENT_SLUG_ATTEMPTS = 100;
 
@@ -375,6 +376,8 @@ export async function POST(req: Request) {
         actorId: user.id,
       });
     }
+
+    scheduleLumaEventSync(event.id);
 
     return NextResponse.json(event);
   } catch (error) {

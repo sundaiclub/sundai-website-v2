@@ -36,7 +36,7 @@ export type RegistrationStatus =
   | 'BLOCKED'
   | 'CANCELLED';
 
-export type RegistrationSource = 'INTERNAL' | 'WEBSITE' | 'IMPORT';
+export type RegistrationSource = 'INTERNAL' | 'WEBSITE' | 'IMPORT' | 'LUMA';
 
 export type PublicEventStatus =
   | 'OPEN'
@@ -60,7 +60,6 @@ export type PitchProjectStatus =
   | 'SKIPPED';
 
 export type PitchProjectVoteValue = 'LIKE' | 'DISLIKE';
-
 
 interface EventManagementHackerSummary {
   id: EntityId;

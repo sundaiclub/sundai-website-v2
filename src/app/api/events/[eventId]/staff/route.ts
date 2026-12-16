@@ -9,6 +9,10 @@ import {
 } from '@/lib/eventManagementApi';
 import { approveEventStaffRegistrations } from '@/lib/eventStaffRegistrations';
 import { sendEventEmail } from '@/lib/eventDelivery';
+import {
+  AmbiguousHackerEmailError,
+  findOrCreateHackerByEmail,
+} from '@/lib/hackerEmailProfiles';
 
 export async function GET(
   _request: Request,
@@ -82,21 +86,7 @@ export async function POST(
     const result = await prisma.$transaction(async tx => {
       let hackerId = targetHackerId;
       if (byEmail) {
-        // Hacker emails are not unique. Serialize email assignments so two
-        // organizers cannot create duplicate profiles for the same address.
-        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${email}))`;
-        const matches = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "Hacker" WHERE LOWER(BTRIM(email)) = ${email}
-          ORDER BY "createdAt" ASC LIMIT 2
-        `;
-        if (matches.length > 1) throw new Error('AMBIGUOUS_STAFF_EMAIL');
-        const target =
-          matches[0] ??
-          (await tx.hacker.create({
-            data: { email, name: email.split('@')[0], role: 'HACKER' },
-            select: { id: true },
-          }));
-        hackerId = target.id;
+        hackerId = (await findOrCreateHackerByEmail(tx, email)).id;
       }
       const existing = await tx.eventStaff.findFirst({
         where: { eventId: event.id, hackerId },
@@ -177,7 +167,7 @@ export async function POST(
             message:
               delivery.status === 'SENT'
                 ? null
-              : 'The co-MC was added, but the email could not be sent. Submit the email address again to resend it.',
+                : 'The co-MC was added, but the email could not be sent. Submit the email address again to resend it.',
           },
         },
         { status: result.created ? 201 : 200 }
@@ -187,7 +177,7 @@ export async function POST(
       status: result.created ? 201 : 200,
     });
   } catch (error) {
-    if (error instanceof Error && error.message === 'AMBIGUOUS_STAFF_EMAIL') {
+    if (error instanceof AmbiguousHackerEmailError) {
       return NextResponse.json(
         {
           message:
