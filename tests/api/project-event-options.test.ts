@@ -207,12 +207,26 @@ describe('GET /api/events/project-options', () => {
           { id: 'q1', prompt: 'What did you build?', required: true },
         ],
       },
+      {
+        id: 'track-hw',
+        eventId: 'event-judged',
+        name: 'Hardware',
+        description: null,
+        questionsJson: [
+          { id: 'q2', prompt: 'What sensors did you use?', required: false },
+        ],
+      },
     ]);
     prisma.judgingSubmission.findMany.mockResolvedValue([
       {
         eventId: 'event-judged',
         trackId: 'track-ai',
-        answersJson: { q1: 'A robot', additionalInfo: '' },
+        answersJson: { q1: 'A robot', additionalInfo: 'Live demo ready' },
+      },
+      {
+        eventId: 'event-judged',
+        trackId: 'track-hw',
+        answersJson: { q2: 'LiDAR', additionalInfo: 'Live demo ready' },
       },
     ]);
 
@@ -239,10 +253,26 @@ describe('GET /api/events/project-options', () => {
                 { id: 'q1', prompt: 'What did you build?', required: true },
               ],
             },
+            {
+              id: 'track-hw',
+              name: 'Hardware',
+              description: null,
+              questions: [
+                {
+                  id: 'q2',
+                  prompt: 'What sensors did you use?',
+                  required: false,
+                },
+              ],
+            },
           ],
           submission: {
-            trackId: 'track-ai',
-            answers: { q1: 'A robot', additionalInfo: '' },
+            trackIds: ['track-ai', 'track-hw'],
+            answersByTrack: {
+              'track-ai': { q1: 'A robot' },
+              'track-hw': { q2: 'LiDAR' },
+            },
+            additionalInfo: 'Live demo ready',
           },
         },
       }),
