@@ -135,4 +135,18 @@ describe('/organizer/events/[eventId]/check-in', () => {
     );
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
   });
+
+  it('prompts organizers to enable Use QR code check-in when attendance tracking is off', async () => {
+    global.fetch = jest.fn(() =>
+      jsonResponse(listPayload({ trackAttendance: false }))
+    ) as jest.Mock;
+
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        /Turn on “Use QR code check-in” in the event settings to enable check-in\./
+      )
+    ).toBeInTheDocument();
+  });
 });

@@ -1481,14 +1481,16 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
             </label>
             <label className="flex items-start gap-2 pt-7">
               <input
-                aria-label="Track attendance"
+                aria-label="Use QR code check-in"
                 checked={trackAttendance}
                 className={`${classes.checkbox} mt-0.5`}
                 onChange={event => setTrackAttendance(event.target.checked)}
                 type="checkbox"
               />
               <span className="grid gap-1">
-                <span className="text-sm font-semibold">Track attendance</span>
+                <span className="text-sm font-semibold">
+                  Use QR code check-in
+                </span>
                 <span className={`text-xs ${classes.mutedText}`}>
                   Approved attendees get a check-in QR code. Turning this on
                   later sends codes to everyone already approved.

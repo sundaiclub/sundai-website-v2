@@ -851,7 +851,9 @@ describe('/organizer/events/[eventId]/settings', () => {
         name: /auto-promote waitlist|waitlist auto-promotion/i,
       })
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Track attendance' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Use QR code check-in' })
+    );
     fireEvent.change(screen.getByLabelText(/public location/i), {
       target: { value: 'Cambridge, MA' },
     });

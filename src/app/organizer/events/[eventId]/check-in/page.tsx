@@ -122,7 +122,7 @@ export default function OrganizerEventCheckInPage() {
         {payload && !payload.trackAttendance && (
           <div className="mb-4">
             <ManagementAlert tone="warning">
-              Attendance tracking is off. Turn on “Track attendance” in the
+              Attendance tracking is off. Turn on “Use QR code check-in” in the
               event settings to enable check-in.
             </ManagementAlert>
           </div>
