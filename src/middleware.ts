@@ -19,6 +19,7 @@ export const isPublicRoute = createRouteMatcher([
   '/api/webhooks/luma/(.*)',
   // Vercel Cron sends CRON_SECRET as a bearer token and has no Clerk session.
   '/api/cron/luma-sync',
+  '/api/cron/event-location-reminders',
   // Tracked email and SMS links redirect readers who are not signed in.
   '/l/(.*)',
   '/s/(.*)',
