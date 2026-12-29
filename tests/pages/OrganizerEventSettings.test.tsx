@@ -205,6 +205,31 @@ describe('/organizer/events/[eventId]/settings', () => {
     mockEventFetch();
   });
 
+  it('loads and saves the Sundai Survival Guide URL', async () => {
+    mockEventFetch({
+      ...eventSettings,
+      guideUrl: 'https://docs.google.com/presentation/d/existing/edit',
+    } as typeof eventSettings);
+    renderSettingsPage();
+    const input = await screen.findByLabelText('Sundai Survival Guide URL');
+    expect(input).toHaveValue(
+      'https://docs.google.com/presentation/d/existing/edit'
+    );
+    fireEvent.change(input, {
+      target: {
+        value: 'https://docs.google.com/presentation/d/updated/edit',
+      },
+    });
+    fireEvent.click(topSaveSettingsButton()!);
+    await waitFor(() =>
+      expect(patchBodyForEvent(eventSettings.id)).toEqual(
+        expect.objectContaining({
+          guideUrl: 'https://docs.google.com/presentation/d/updated/edit',
+        })
+      )
+    );
+  });
+
   it.each([false, true])(
     'loads and changes the GitHub requirement from %s',
     async requireGithubUrl => {

@@ -479,7 +479,7 @@ export async function PATCH(
     const normalizedGuideUrl =
       guideUrl === undefined
         ? undefined
-        : normalizeOptionalHttpsUrl(guideUrl, 'Guide URL');
+        : normalizeOptionalHttpsUrl(guideUrl, 'Sundai Survival Guide URL');
 
     if (applicationQuestionsJson !== undefined) {
       parseTemplateFieldsJson(

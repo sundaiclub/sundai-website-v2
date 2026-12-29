@@ -1409,9 +1409,11 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
               />
             </label>
             <label className="grid gap-2">
-              <span className="text-sm font-semibold">Guide URL</span>
+              <span className="text-sm font-semibold">
+                Sundai Survival Guide URL
+              </span>
               <input
-                aria-label="Guide URL"
+                aria-label="Sundai Survival Guide URL"
                 className={classes.input}
                 onChange={event => setGuideUrl(event.target.value)}
                 placeholder="https://docs.google.com/presentation/d/…"

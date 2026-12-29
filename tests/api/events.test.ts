@@ -403,6 +403,8 @@ describe('/api/events/[eventId]', () => {
         expect(prisma.event.update.mock.calls[0][0].data.guideUrl).toBe(saved);
       } else {
         expect(prisma.event.update).not.toHaveBeenCalled();
+        const body = await response.json();
+        expect(body.message).toContain('Sundai Survival Guide URL');
       }
     }
   );

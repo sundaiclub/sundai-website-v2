@@ -239,7 +239,10 @@ export async function POST(req: Request) {
       virtualUrl,
       'Virtual URL'
     );
-    const normalizedGuideUrl = normalizeOptionalHttpsUrl(guideUrl, 'Guide URL');
+    const normalizedGuideUrl = normalizeOptionalHttpsUrl(
+      guideUrl,
+      'Sundai Survival Guide URL'
+    );
 
     const baseSlug = slugifyEventValue(slug || title);
     const createEvent = (eventSlug: string) =>
