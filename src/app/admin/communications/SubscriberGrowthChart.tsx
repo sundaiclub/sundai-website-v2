@@ -21,6 +21,8 @@ const VIEW_H = 304;
 const LEFT = 56;
 const RIGHT = 16;
 const PLOT_W = VIEW_W - LEFT - RIGHT;
+const PAD_X = 12;
+const INNER_W = PLOT_W - PAD_X * 2;
 
 const TOP_Y = 14;
 const TOP_H = 136;
@@ -90,15 +92,15 @@ export default function SubscriberGrowthChart({
   const maxAdded = Math.max(0, ...points.map(point => point.added));
   const maxUnsub = Math.max(0, ...points.map(point => point.unsubscribed));
 
-  const xStep = count > 1 ? PLOT_W / (count - 1) : 0;
+  const xStep = count > 1 ? INNER_W / (count - 1) : 0;
   const xFor = (index: number) =>
-    count <= 1 ? LEFT + PLOT_W / 2 : LEFT + index * xStep;
+    count <= 1 ? LEFT + PLOT_W / 2 : LEFT + PAD_X + index * xStep;
   const yForSub = (value: number) =>
     TOP_BOTTOM - ((value - yMin) / Math.max(1, yMax - yMin)) * TOP_H;
 
   const barWidth =
     count > 0
-      ? Math.max(3, Math.min(18, (PLOT_W / Math.max(count, 1)) * 0.62))
+      ? Math.max(3, Math.min(18, (INNER_W / Math.max(count, 1)) * 0.62))
       : 8;
 
   const linePath = points
