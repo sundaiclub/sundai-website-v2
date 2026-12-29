@@ -3,8 +3,13 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { AdminCommunicationListItem } from '@/types/admin-communications';
-import type { MessagingHealth } from '@/types/delivery-stats';
+import type {
+  MessagingHealth,
+  SubscriberStats,
+  SubscriberTrendRange,
+} from '@/types/delivery-stats';
 import MessagingHealthPanel from './MessagingHealthPanel';
+import SubscriberGrowthChart from './SubscriberGrowthChart';
 import AdminAuthGate from '../AdminAuthGate';
 import CommunicationGroupCard from '../../components/CommunicationGroupCard';
 import {
@@ -24,26 +29,41 @@ type ListPayload = {
   pageSize: number;
   total: number;
   health: MessagingHealth;
+  subscribers: SubscriberStats;
 };
 
 export default function AdminCommunicationsPage() {
   const classes = useManagementClasses();
   const { isAdmin, loading, userInfo } = useUserContext();
   const [page, setPage] = useState(1);
+  const [range, setRange] = useState<SubscriberTrendRange>('30d');
+  const [loadingData, setLoadingData] = useState(false);
   const [payload, setPayload] = useState<ListPayload | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isAdmin) return;
+    let active = true;
     setError('');
-    fetch(`/api/admin/communications?page=${page}`)
+    setLoadingData(true);
+    fetch(`/api/admin/communications?page=${page}&range=${range}`)
       .then(response => {
         if (!response.ok) throw new Error(String(response.status));
         return response.json() as Promise<ListPayload>;
       })
-      .then(setPayload)
-      .catch(() => setError('Unable to load communications.'));
-  }, [isAdmin, page]);
+      .then(data => {
+        if (active) setPayload(data);
+      })
+      .catch(() => {
+        if (active) setError('Unable to load communications.');
+      })
+      .finally(() => {
+        if (active) setLoadingData(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, page, range]);
 
   return (
     <ManagementPage maxWidth="max-w-7xl">
@@ -61,10 +81,27 @@ export default function AdminCommunicationsPage() {
             title="Communications"
             description="Review sent organizer communications from all chapters. Email and SMS versions of one message appear together with their delivery and click results."
           />
-          {error && <ManagementAlert tone="danger">{error}</ManagementAlert>}
+          {error && (
+            <div className="mb-5">
+              <ManagementAlert tone="danger">{error}</ManagementAlert>
+            </div>
+          )}
+          {payload?.subscribers && (
+            <div className="mb-5">
+              <SubscriberGrowthChart
+                loading={loadingData}
+                onRangeChange={setRange}
+                range={range}
+                stats={payload.subscribers}
+              />
+            </div>
+          )}
           {payload?.health && (
             <div className="mb-5">
-              <MessagingHealthPanel health={payload.health} />
+              <MessagingHealthPanel
+                health={payload.health}
+                subscribers={payload.subscribers}
+              />
             </div>
           )}
           <ManagementSection>
@@ -84,8 +121,11 @@ export default function AdminCommunicationsPage() {
                         </span>{' '}
                         · {item.event.title}
                         <br />
-                        Sent by {item.sender?.name ?? 'an organizer'} on{' '}
-                        {new Date(item.sentAt).toLocaleString()}
+                        {!item.sender &&
+                        item.audienceDefinition?.purpose === 'LOCATION_REMINDER'
+                          ? 'Sent automatically'
+                          : `Sent by ${item.sender?.name ?? 'an organizer'}`}{' '}
+                        on {new Date(item.sentAt).toLocaleString()}
                       </>
                     }
                     title={item.subject ?? item.excerpt}

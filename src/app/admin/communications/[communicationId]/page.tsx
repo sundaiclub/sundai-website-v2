@@ -60,8 +60,11 @@ export default function AdminCommunicationDetailPage() {
                 locations={locationNames(item.audienceDefinition)}
                 meta={
                   <>
-                    Sent by {item.sender?.name ?? 'an organizer'} to{' '}
-                    {item.audienceType.replaceAll('_', ' ').toLowerCase()}{' '}
+                    {!item.sender &&
+                    item.audienceDefinition?.purpose === 'LOCATION_REMINDER'
+                      ? 'Sent automatically'
+                      : `Sent by ${item.sender?.name ?? 'an organizer'}`}{' '}
+                    to {item.audienceType.replaceAll('_', ' ').toLowerCase()}{' '}
                     members
                   </>
                 }

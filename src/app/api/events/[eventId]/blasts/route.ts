@@ -12,6 +12,7 @@ import {
 } from '@/lib/eventCommunications';
 import { parsePageNumber, parsePageSize } from '@/lib/pagination';
 import { loadEventCommunicationHistory } from '@/lib/communicationHistory';
+import { LOCATION_REMINDER_LEAD_MS } from '@/lib/eventLocationReminders';
 import { isUuid } from '@/lib/messageRecipients';
 
 const HISTORY_PAGE_SIZE = 20;
@@ -66,6 +67,24 @@ export async function GET(
       }),
     ]);
 
+    const eventStartTime = access.event!.startTime
+      ? new Date(access.event!.startTime)
+      : null;
+    const locationReminder = eventStartTime
+      ? {
+          enabled: access.event!.sendLocationReminder !== false,
+          sentAt: access.event!.locationReminderSentAt
+            ? new Date(access.event!.locationReminderSentAt).toISOString()
+            : null,
+          scheduledFor: new Date(
+            eventStartTime.getTime() - LOCATION_REMINDER_LEAD_MS
+          ).toISOString(),
+          eventStatus: access.event!.status,
+          eventStartTime: eventStartTime.toISOString(),
+          timezone: access.event!.timezone,
+        }
+      : null;
+
     return NextResponse.json({
       items: history.groups,
       page,
@@ -75,6 +94,7 @@ export async function GET(
           access.event!.communicationLocationsJson
         )?.locations.map(({ id, name }) => ({ id, name })) ?? [],
       chapterInvitationStatus,
+      locationReminder,
       providerAvailability: getEventCommunicationProviderAvailability(),
     });
   } catch (error) {

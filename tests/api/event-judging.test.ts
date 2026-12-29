@@ -279,6 +279,7 @@ describe('organizer judging APIs', () => {
   });
 
   it('saves the setup and returns the fresh config', async () => {
+    (saveJudgingConfig as jest.Mock).mockResolvedValue(null);
     (loadJudgingConfig as jest.Mock).mockResolvedValue({ tracks: [] });
     const body = { judgingEnabled: false, tracks: [], criteria: [] };
     const response = await putJudgingConfig(
@@ -290,6 +291,41 @@ describe('organizer judging APIs', () => {
     );
     expect(response.status).toBe(200);
     expect(saveJudgingConfig).toHaveBeenCalledWith(eventId, body);
+    await expect(response.json()).resolves.toEqual({ tracks: [] });
+  });
+
+  it('includes rebalance details when judgesPerProject changes during scoring', async () => {
+    const rebalance = {
+      added: 2,
+      removed: 0,
+      undercoveredProjects: [],
+      overTargetProjects: [],
+    };
+    (saveJudgingConfig as jest.Mock).mockResolvedValue(rebalance);
+    (loadJudgingConfig as jest.Mock).mockResolvedValue({
+      judgesPerProject: 4,
+      tracks: [],
+    });
+    const body = {
+      judgingEnabled: true,
+      judgingOpen: true,
+      judgesPerProject: 4,
+      tracks: [],
+      criteria: [],
+    };
+    const response = await putJudgingConfig(
+      createJsonRequest(`/api/events/${eventId}/judging`, {
+        method: 'PUT',
+        body,
+      }) as Request,
+      createRouteContext({ eventId })
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      judgesPerProject: 4,
+      tracks: [],
+      rebalance,
+    });
   });
 
   it('invites a judge by email and reports delivery', async () => {
@@ -337,7 +373,12 @@ describe('PUT /api/projects/[projectId]/judging', () => {
     putProjectJudging(
       createJsonRequest('/api/projects/project-1/judging', {
         method: 'PUT',
-        body: { eventId, trackId: 't1', answers: { q1: 'Yes' } },
+        body: {
+          eventId,
+          trackIds: ['t1', 't2'],
+          answersByTrack: { t1: { q1: 'Yes' }, t2: { q2: 'Also yes' } },
+          additionalInfo: 'Extra',
+        },
       }) as Request,
       createRouteContext({ projectId: 'project-1' })
     );
@@ -379,8 +420,11 @@ describe('PUT /api/projects/[projectId]/judging', () => {
     expect(saveProjectJudgingSubmission).toHaveBeenCalledWith({
       projectId: 'project-1',
       eventId,
-      trackId: 't1',
-      answers: { q1: 'Yes' },
+      trackIds: ['t1', 't2'],
+      trackId: undefined,
+      answersByTrack: { t1: { q1: 'Yes' }, t2: { q2: 'Also yes' } },
+      answers: undefined,
+      additionalInfo: 'Extra',
       actorId: 'hacker-1',
       bypassWindow: false,
     });

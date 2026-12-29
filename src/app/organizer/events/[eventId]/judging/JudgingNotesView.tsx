@@ -42,7 +42,11 @@ export default function JudgingNotesView({ eventId }: { eventId: string }) {
   const projects = useMemo(
     () =>
       [...(results?.overall ?? [])]
-        .sort((a, b) => a.title.localeCompare(b.title))
+        .sort(
+          (a, b) =>
+            a.title.localeCompare(b.title) ||
+            a.trackName.localeCompare(b.trackName)
+        )
         .map(row => ({
           ...row,
           reviews: row.reviews.filter(review => review.comment?.trim()),

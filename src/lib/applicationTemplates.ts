@@ -1099,5 +1099,9 @@ export function applicationAnswerLabel(
   if (field.type === 'MULTI_SELECT' && Array.isArray(value))
     return value.map(labelFor).join(', ') || null;
   if (field.type === 'SELECT') return labelFor(value);
+  if (field.type === 'CHECKBOX') {
+    if (value === true || value === 'true') return 'Yes';
+    if (value === false || value === 'false') return 'No';
+  }
   return String(value);
 }

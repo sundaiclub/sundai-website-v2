@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
   ManagementAlert,
@@ -8,6 +9,7 @@ import {
   ManagementSection,
   useManagementClasses,
 } from '../../../../components/ManagementSurface';
+import { formatEventSchedule } from '@/lib/eventDateTime';
 import CommunicationGroupCard, {
   locationNames,
 } from '../../../../components/CommunicationGroupCard';
@@ -60,9 +62,19 @@ type ChapterInvitationStatus = {
   sentAt: string | null;
 };
 
+type LocationReminderStatus = {
+  enabled: boolean;
+  sentAt: string | null;
+  scheduledFor: string;
+  eventStatus: string;
+  eventStartTime: string;
+  timezone: string;
+};
+
 type HistoryPayload = {
   items?: EventCommunicationHistoryGroup[];
   chapterInvitationStatus?: ChapterInvitationStatus | null;
+  locationReminder?: LocationReminderStatus | null;
 };
 
 const newSendGroupId = () => globalThis.crypto.randomUUID();
@@ -111,6 +123,8 @@ export default function EventCommunicationsPanel({
   const [invitationNotice, setInvitationNotice] = useState('');
   const [chapterInvitationStatus, setChapterInvitationStatus] =
     useState<ChapterInvitationStatus | null>(null);
+  const [locationReminder, setLocationReminder] =
+    useState<LocationReminderStatus | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [detailGroupId, setDetailGroupId] = useState<string | null>(null);
@@ -141,6 +155,7 @@ export default function EventCommunicationsPanel({
         setHistoryUpdatedAt(new Date());
         setLocations(payload.locations ?? []);
         setChapterInvitationStatus(payload.chapterInvitationStatus ?? null);
+        setLocationReminder(payload.locationReminder ?? null);
         if (payload.providerAvailability) {
           setProviders(payload.providerAvailability);
           setChannels(
@@ -170,6 +185,9 @@ export default function EventCommunicationsPanel({
   function applyHistory(payload: HistoryPayload) {
     setHistory(payload.items ?? []);
     setChapterInvitationStatus(payload.chapterInvitationStatus ?? null);
+    if (payload.locationReminder !== undefined) {
+      setLocationReminder(payload.locationReminder ?? null);
+    }
     setHistoryUpdatedAt(new Date());
   }
 
@@ -589,6 +607,77 @@ export default function EventCommunicationsPanel({
         </p>
       </ManagementSection>
 
+      {locationReminder && (
+        <ManagementSection
+          title="Automatic location reminder"
+          description="Sends the event location and approved-only details to all approved hackers 2 hours before the event starts."
+          actions={
+            <Link
+              className={classes.secondaryButton}
+              href={`/organizer/events/${eventId}/settings`}
+            >
+              Event settings
+            </Link>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            {locationReminder.sentAt ? (
+              <>
+                <ManagementBadge tone="success">Reminder sent</ManagementBadge>
+                <p className={`text-sm ${classes.mutedText}`}>
+                  Sent on {new Date(locationReminder.sentAt).toLocaleString()}.
+                </p>
+              </>
+            ) : !locationReminder.enabled ? (
+              <>
+                <ManagementBadge>Reminder off</ManagementBadge>
+                <p className={`text-sm ${classes.mutedText}`}>
+                  Turn on “Send 2-hour location reminder” in event settings to
+                  enable automatic reminders.
+                </p>
+              </>
+            ) : new Date(locationReminder.eventStartTime) <= new Date() ? (
+              <>
+                <ManagementBadge>Not sent</ManagementBadge>
+                <p className={`text-sm ${classes.mutedText}`}>
+                  This event has already started.
+                </p>
+              </>
+            ) : locationReminder.eventStatus !== 'PUBLISHED' ? (
+              <>
+                <ManagementBadge tone="warning">
+                  Waiting for publish
+                </ManagementBadge>
+                <p className={`text-sm ${classes.mutedText}`}>
+                  Will send automatically once the event is published (
+                  {formatEventSchedule(
+                    locationReminder.scheduledFor,
+                    null,
+                    locationReminder.timezone,
+                    'full'
+                  )}
+                  ).
+                </p>
+              </>
+            ) : (
+              <>
+                <ManagementBadge tone="success">Scheduled</ManagementBadge>
+                <p className={`text-sm ${classes.mutedText}`}>
+                  Scheduled for{' '}
+                  {formatEventSchedule(
+                    locationReminder.scheduledFor,
+                    null,
+                    locationReminder.timezone,
+                    'full'
+                  )}{' '}
+                  ({locationReminder.timezone}).
+                </p>
+              </>
+            )}
+          </div>
+        </ManagementSection>
+      )}
+
       <ManagementSection
         title="Communications"
         description="Draft, preview, and send messages to current registration audiences."
@@ -893,8 +982,12 @@ export default function EventCommunicationsPanel({
                     locations={locationNames(group.audienceDefinition)}
                     meta={
                       <>
-                        Sent by {group.sender?.name ?? 'an organizer'} on{' '}
-                        {new Date(group.createdAt).toLocaleString()}
+                        {!group.sender &&
+                        group.audienceDefinition?.purpose ===
+                          'LOCATION_REMINDER'
+                          ? 'Sent automatically'
+                          : `Sent by ${group.sender?.name ?? 'an organizer'}`}{' '}
+                        on {new Date(group.createdAt).toLocaleString()}
                       </>
                     }
                     title={email?.subject ?? 'SMS message'}

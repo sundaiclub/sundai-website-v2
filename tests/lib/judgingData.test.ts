@@ -3,6 +3,7 @@ import {
   loadJudgingResults,
   loadJudgingAssignments,
   loadJudgePanel,
+  loadProjectJudgingOptions,
   upsertEventJudge,
   updateEventJudge,
   saveJudgeReview,
@@ -16,7 +17,7 @@ jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn() }));
 jest.mock('../../src/lib/prisma', () => {
   const client = {
     $queryRaw: jest.fn(),
-    judgingAssignment: { createMany: jest.fn() },
+    judgingAssignment: { createMany: jest.fn(), deleteMany: jest.fn() },
     eventJudge: {
       update: jest.fn(),
       findUnique: jest.fn(),
@@ -42,6 +43,7 @@ jest.mock('../../src/lib/prisma', () => {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       upsert: jest.fn(),
+      deleteMany: jest.fn(),
     },
     judgingReview: { upsert: jest.fn(), deleteMany: jest.fn() },
     judgingReviewScore: { deleteMany: jest.fn(), createMany: jest.fn() },
@@ -367,6 +369,426 @@ describe('saveJudgingConfig', () => {
     ).rejects.toThrow('Project visibility must be on or off.');
     expect(prisma.event.update).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'saves the judging pitch choice when judging is enabled: %s',
+    async judgingPitchEnabled => {
+      prisma.event.findUnique.mockResolvedValue({
+        timezone: 'America/New_York',
+        judgingEnabled: true,
+        judgingPitchEnabled: !judgingPitchEnabled,
+        projectsHidden: true,
+      });
+      prisma.judgingTrack.findMany.mockResolvedValue([]);
+      prisma.judgingTrack.create.mockResolvedValue({ id: 'track-new' });
+      await saveJudgingConfig('event-1', {
+        judgingEnabled: true,
+        judgingPitchEnabled,
+        projectsHidden: true,
+        judgingOpen: false,
+        judgesPerProject: 3,
+        judgingSubmissionsOpenAt: null,
+        judgingSubmissionsCloseAt: null,
+        criteria: [],
+        tracks: [
+          { name: 'General', description: null, questions: [], criteria: [] },
+        ],
+      });
+      expect(prisma.event.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ judgingPitchEnabled }),
+        })
+      );
+    }
+  );
+
+  it('defaults judging pitch to off when enabling judging without a pitch choice', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: false,
+      judgingPitchEnabled: false,
+      projectsHidden: false,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([]);
+    prisma.judgingTrack.create.mockResolvedValue({ id: 'track-new' });
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingOpen: false,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        { name: 'General', description: null, questions: [], criteria: [] },
+      ],
+    } as Parameters<typeof saveJudgingConfig>[1]);
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ judgingPitchEnabled: false }),
+      })
+    );
+  });
+
+  it('resets judging pitch to off when judging is disabled', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([]);
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: false,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+      judgingOpen: false,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [],
+    });
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          judgingEnabled: false,
+          judgingPitchEnabled: false,
+        }),
+      })
+    );
+  });
+
+  it('allows toggling judging pitch after scoring has started', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: true,
+      judgingPitchEnabled: false,
+      projectsHidden: true,
+      judgesPerProject: 3,
+      judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-1',
+        name: 'General',
+        description: null,
+        questionsJson: [],
+        _count: { submissions: 1 },
+      },
+    ]);
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+      judgingOpen: true,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        {
+          id: 'track-1',
+          name: 'General',
+          description: null,
+          questions: [],
+          criteria: [],
+        },
+      ],
+    });
+    expect(prisma.event.update).toHaveBeenCalledWith({
+      where: { id: 'event-1' },
+      data: expect.objectContaining({
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+        judgingOpen: true,
+        projectsHidden: true,
+      }),
+    });
+  });
+
+  it('rejects a non-boolean judging pitch value', async () => {
+    await expect(
+      saveJudgingConfig('event-1', { judgingPitchEnabled: 'true' } as any)
+    ).rejects.toThrow('Pitch setting must be on or off.');
+    expect(prisma.event.update).not.toHaveBeenCalled();
+  });
+
+  it('rebalances assignments when judgesPerProject increases after scoring starts', async () => {
+    prisma.event.findUnique
+      .mockResolvedValueOnce({
+        timezone: 'America/New_York',
+        judgingEnabled: true,
+        projectsHidden: true,
+        judgesPerProject: 1,
+        judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+        judgingSubmissionsOpenAt: null,
+        judgingSubmissionsCloseAt: null,
+      })
+      .mockResolvedValueOnce({
+        judgesPerProject: 2,
+        judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+        judgingCriteria: [eventCriterion],
+        judgingTracks: [{ id: 'track-1' }],
+        judges: [
+          {
+            id: 'judge-1',
+            viewingSubmissionId: null,
+            tracks: [{ trackId: 'track-1' }],
+          },
+          {
+            id: 'judge-2',
+            viewingSubmissionId: null,
+            tracks: [{ trackId: 'track-1' }],
+          },
+        ],
+        judgingSubmissions: [
+          {
+            id: 'sub-1',
+            trackId: 'track-1',
+            project: { title: 'Alpha' },
+            assignments: [{ judgeId: 'judge-1' }],
+            reviews: [],
+          },
+        ],
+      });
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-1',
+        name: 'General',
+        description: null,
+        questionsJson: [],
+        _count: { submissions: 1 },
+      },
+    ]);
+
+    const result = await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingPitchEnabled: false,
+      projectsHidden: true,
+      judgingOpen: true,
+      judgesPerProject: 2,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        {
+          id: 'track-1',
+          name: 'General',
+          description: null,
+          questions: [],
+          criteria: [],
+        },
+      ],
+    });
+
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ judgesPerProject: 2 }),
+      })
+    );
+    expect(prisma.judgingAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ judgeId: 'judge-2', submissionId: 'sub-1' }],
+    });
+    expect(prisma.judgingAssignment.deleteMany).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      added: 1,
+      removed: 0,
+      undercoveredProjects: [],
+      overTargetProjects: [],
+    });
+  });
+
+  it('removes only unstarted assignments when judgesPerProject decreases after scoring starts', async () => {
+    prisma.event.findUnique
+      .mockResolvedValueOnce({
+        timezone: 'America/New_York',
+        judgingEnabled: true,
+        projectsHidden: true,
+        judgesPerProject: 2,
+        judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+        judgingSubmissionsOpenAt: null,
+        judgingSubmissionsCloseAt: null,
+      })
+      .mockResolvedValueOnce({
+        judgesPerProject: 1,
+        judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+        judgingCriteria: [eventCriterion],
+        judgingTracks: [{ id: 'track-1' }],
+        judges: [
+          {
+            id: 'judge-1',
+            viewingSubmissionId: null,
+            tracks: [{ trackId: 'track-1' }],
+          },
+          {
+            id: 'judge-2',
+            viewingSubmissionId: null,
+            tracks: [{ trackId: 'track-1' }],
+          },
+        ],
+        judgingSubmissions: [
+          {
+            id: 'sub-1',
+            trackId: 'track-1',
+            project: { title: 'Alpha' },
+            assignments: [{ judgeId: 'judge-1' }, { judgeId: 'judge-2' }],
+            reviews: [
+              {
+                judgeId: 'judge-1',
+                scores: [{ criterionId: 'crit-idea', score: 8 }],
+              },
+            ],
+          },
+          {
+            id: 'sub-2',
+            trackId: 'track-1',
+            project: { title: 'Beta' },
+            assignments: [{ judgeId: 'judge-1' }, { judgeId: 'judge-2' }],
+            reviews: [
+              {
+                judgeId: 'judge-1',
+                scores: [{ criterionId: 'crit-idea', score: 7 }],
+              },
+              {
+                judgeId: 'judge-2',
+                scores: [{ criterionId: 'crit-idea', score: 9 }],
+              },
+            ],
+          },
+        ],
+      });
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-1',
+        name: 'General',
+        description: null,
+        questionsJson: [],
+        _count: { submissions: 2 },
+      },
+    ]);
+
+    const result = await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingPitchEnabled: false,
+      projectsHidden: true,
+      judgingOpen: true,
+      judgesPerProject: 1,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        {
+          id: 'track-1',
+          name: 'General',
+          description: null,
+          questions: [],
+          criteria: [],
+        },
+      ],
+    });
+
+    expect(prisma.judgingAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { judgeId: 'judge-2', submissionId: { in: ['sub-1'] } },
+    });
+    expect(prisma.judgingAssignment.createMany).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      added: 0,
+      removed: 1,
+      undercoveredProjects: [],
+      overTargetProjects: ['Beta'],
+    });
+  });
+
+  it('still locks tracks and criteria after scoring has started', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: true,
+      projectsHidden: true,
+      judgesPerProject: 2,
+      judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-1',
+        name: 'General',
+        description: null,
+        questionsJson: [],
+        _count: { submissions: 1 },
+      },
+    ]);
+
+    await expect(
+      saveJudgingConfig('event-1', {
+        judgingEnabled: true,
+        judgingPitchEnabled: false,
+        projectsHidden: true,
+        judgingOpen: true,
+        judgesPerProject: 2,
+        judgingSubmissionsOpenAt: null,
+        judgingSubmissionsCloseAt: null,
+        criteria: [],
+        tracks: [
+          {
+            id: 'track-1',
+            name: 'Renamed',
+            description: null,
+            questions: [],
+            criteria: [],
+          },
+        ],
+      })
+    ).rejects.toThrow(
+      'Tracks, criteria, and submission dates are fixed because scoring has started.'
+    );
+  });
+});
+
+describe('loadProjectJudgingOptions', () => {
+  it('aggregates multiple track submissions in track order with shared additional info', async () => {
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-ai',
+        eventId: 'event-1',
+        name: 'AI',
+        description: 'AI projects',
+        questionsJson: [{ id: 'q1', prompt: 'Model?', required: true }],
+      },
+      {
+        id: 'track-hw',
+        eventId: 'event-1',
+        name: 'Hardware',
+        description: 'Hardware projects',
+        questionsJson: [{ id: 'q1', prompt: 'Board?', required: true }],
+      },
+    ]);
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      {
+        eventId: 'event-1',
+        trackId: 'track-hw',
+        answersJson: { q1: 'ESP32', additionalInfo: 'Runs on battery' },
+      },
+      {
+        eventId: 'event-1',
+        trackId: 'track-ai',
+        answersJson: { q1: 'Gemini', additionalInfo: 'Runs on battery' },
+      },
+    ]);
+
+    const result = await loadProjectJudgingOptions(['event-1'], 'project-1');
+
+    expect(result.get('event-1')?.submission).toEqual({
+      trackIds: ['track-ai', 'track-hw'],
+      answersByTrack: {
+        'track-ai': { q1: 'Gemini' },
+        'track-hw': { q1: 'ESP32' },
+      },
+      additionalInfo: 'Runs on battery',
+    });
+  });
 });
 
 describe('saveProjectJudgingSubmission', () => {
@@ -381,18 +803,27 @@ describe('saveProjectJudgingSubmission', () => {
     judgingTracks: [
       {
         id: 'track-ai',
+        name: 'AI',
         questionsJson: [
           { id: 'q1', prompt: 'What did you build?', required: true },
         ],
       },
-      { id: 'track-web', questionsJson: [] },
+      {
+        id: 'track-web',
+        name: 'Web',
+        questionsJson: [
+          { id: 'q1', prompt: 'What stack did you use?', required: true },
+        ],
+      },
+      { id: 'track-open', name: 'Open', questionsJson: [] },
     ],
   };
   const input = {
     projectId: 'project-1',
     eventId: 'event-1',
-    trackId: 'track-ai',
-    answers: { q1: 'A robot', additionalInfo: 'Built in 6h' },
+    trackIds: ['track-ai'],
+    answersByTrack: { 'track-ai': { q1: 'A robot' } },
+    additionalInfo: 'Built in 6h',
     actorId: 'hacker-1',
     bypassWindow: false,
   };
@@ -401,7 +832,7 @@ describe('saveProjectJudgingSubmission', () => {
     jest.useFakeTimers().setSystemTime(now);
     prisma.event.findUnique.mockResolvedValue(event);
     prisma.judgingSubmission.findFirst.mockResolvedValue(null);
-    prisma.judgingSubmission.findUnique.mockResolvedValue(null);
+    prisma.judgingSubmission.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -413,6 +844,13 @@ describe('saveProjectJudgingSubmission', () => {
     });
     expect(prisma.judgingSubmission.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-ai',
+          },
+        },
         create: expect.objectContaining({
           trackId: 'track-ai',
           answersJson: { q1: 'A robot', additionalInfo: 'Built in 6h' },
@@ -425,10 +863,105 @@ describe('saveProjectJudgingSubmission', () => {
     });
   });
 
-  it('requires required answers', async () => {
+  it('supports submitting one project to multiple tracks without question ID collisions', async () => {
     await expect(
-      saveProjectJudgingSubmission({ ...input, answers: { q1: ' ' } })
+      saveProjectJudgingSubmission({
+        projectId: 'project-1',
+        eventId: 'event-1',
+        trackIds: ['track-web', 'track-ai'],
+        answersByTrack: {
+          'track-ai': { q1: 'A vision model' },
+          'track-web': { q1: 'Next.js' },
+        },
+        additionalInfo: 'Built in 6h',
+        actorId: 'hacker-1',
+        bypassWindow: false,
+      })
+    ).resolves.toEqual({
+      description:
+        '## AI\n\n### What did you build?\n\nA vision model\n\n## Web\n\n### What stack did you use?\n\nNext.js\n\n### Additional info\n\nBuilt in 6h',
+    });
+
+    expect(prisma.judgingSubmission.upsert).toHaveBeenCalledTimes(2);
+    expect(prisma.judgingSubmission.upsert).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-ai',
+          },
+        },
+        create: expect.objectContaining({
+          trackId: 'track-ai',
+          answersJson: {
+            q1: 'A vision model',
+            additionalInfo: 'Built in 6h',
+          },
+        }),
+      })
+    );
+    expect(prisma.judgingSubmission.upsert).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-web',
+          },
+        },
+        create: expect.objectContaining({
+          trackId: 'track-web',
+          answersJson: { q1: 'Next.js', additionalInfo: 'Built in 6h' },
+        }),
+      })
+    );
+  });
+
+  it('still accepts legacy single-track payloads', async () => {
+    await expect(
+      saveProjectJudgingSubmission({
+        projectId: 'project-1',
+        eventId: 'event-1',
+        trackId: 'track-ai',
+        answers: { q1: 'Legacy robot', additionalInfo: 'Legacy info' },
+        actorId: 'hacker-1',
+        bypassWindow: false,
+      })
+    ).resolves.toEqual({
+      description:
+        '### What did you build?\n\nLegacy robot\n\n### Additional info\n\nLegacy info',
+    });
+  });
+
+  it('requires at least one valid track and required answers for every selected track', async () => {
+    await expect(
+      saveProjectJudgingSubmission({ ...input, trackIds: [] })
+    ).rejects.toThrow('Choose at least one track for this project.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'missing-track'],
+      })
+    ).rejects.toThrow('Choose valid tracks for this project.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        answersByTrack: { 'track-ai': { q1: ' ' } },
+      })
     ).rejects.toThrow('Answer "What did you build?" before saving.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'track-web'],
+        answersByTrack: {
+          'track-ai': { q1: 'A robot' },
+          'track-web': { q1: '   ' },
+        },
+      })
+    ).rejects.toThrow('Answer "What stack did you use?" before saving.');
   });
 
   it('rejects submissions after the window unless an organizer bypasses it', async () => {
@@ -441,36 +974,69 @@ describe('saveProjectJudgingSubmission', () => {
     ).resolves.toBeDefined();
   });
 
-  it('allows existing answers to change after judging concludes', async () => {
+  it('allows existing answers to change after judging concludes when tracks stay the same', async () => {
     jest.setSystemTime(new Date('2026-10-11T00:00:00.000Z'));
     prisma.event.findUnique.mockResolvedValue({
       ...event,
       judgingOpen: false,
       judgingAssignmentsPublishedAt: now,
     });
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1', trackId: 'track-ai',
-    });
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
     await expect(saveProjectJudgingSubmission(input)).resolves.toBeDefined();
     expect(prisma.project.update).toHaveBeenCalled();
   });
 
-  it.each([true, false])('does not accept new submissions after scoring starts (open=%s)', async judgingOpen => {
+  it('blocks adding or removing a track after scoring has started', async () => {
     prisma.event.findUnique.mockResolvedValue({
-      ...event, judgingOpen, judgingAssignmentsPublishedAt: now,
+      ...event,
+      judgingOpen: false,
+      judgingAssignmentsPublishedAt: now,
     });
-    await expect(saveProjectJudgingSubmission(input)).rejects.toMatchObject({ status: 409 });
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'track-open'],
+        bypassWindow: true,
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'Project assignments are fixed because scoring has started.',
+    });
     expect(prisma.judgingSubmission.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'does not accept new submissions after scoring starts (open=%s)',
+    async judgingOpen => {
+      prisma.event.findUnique.mockResolvedValue({
+        ...event,
+        judgingOpen,
+        judgingAssignmentsPublishedAt: now,
+      });
+      await expect(saveProjectJudgingSubmission(input)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(prisma.judgingSubmission.upsert).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps existing answers locked during scoring', async () => {
     prisma.event.findUnique.mockResolvedValue({
-      ...event, judgingOpen: true, judgingAssignmentsPublishedAt: now,
+      ...event,
+      judgingOpen: true,
+      judgingAssignmentsPublishedAt: now,
     });
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1', trackId: 'track-ai',
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
+    await expect(saveProjectJudgingSubmission(input)).rejects.toMatchObject({
+      status: 409,
     });
-    await expect(saveProjectJudgingSubmission(input)).rejects.toMatchObject({ status: 409 });
     expect(prisma.project.update).not.toHaveBeenCalled();
   });
 
@@ -483,14 +1049,18 @@ describe('saveProjectJudgingSubmission', () => {
     );
   });
 
-  it('clears reviews from the old track when the project changes tracks', async () => {
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1',
-      trackId: 'track-web',
-    });
+  it('removes deselected tracks and clears their reviews while keeping remaining tracks', async () => {
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+      { id: 'submission-2', trackId: 'track-open' },
+    ]);
     await saveProjectJudgingSubmission(input);
     expect(prisma.judgingReview.deleteMany).toHaveBeenCalledWith({
-      where: { submissionId: 'submission-1' },
+      where: { submissionId: { in: ['submission-2'] } },
     });
+    expect(prisma.judgingSubmission.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['submission-2'] } },
+    });
+    expect(prisma.judgingSubmission.upsert).toHaveBeenCalledTimes(1);
   });
 });

@@ -493,8 +493,36 @@ integrationTest(
           project => project.assigned === 1
         )
       ).toBe(true);
+      // Increasing judges per project mid-scoring adds eligible judges up to
+      // the new target (and reports shortages when a track has too few judges).
+      const increased = await saveJudgingConfig(event.id, {
+        ...input,
+        judgesPerProject: 2,
+      });
+      expect(increased).toMatchObject({ added: 6, removed: 0 });
+      expect(increased!.undercoveredProjects).toHaveLength(6);
+      // Decreasing back to 1 removes only the unstarted assignments added above
+      // while keeping completed and currently viewed assignments intact.
+      const decreased = await saveJudgingConfig(event.id, {
+        ...input,
+        judgesPerProject: 1,
+      });
+      expect(decreased).toEqual({
+        added: 0,
+        removed: 6,
+        undercoveredProjects: [],
+        overTargetProjects: [],
+      });
+      expect(
+        (await loadJudgingAssignments(event.id)).projects.every(
+          project => project.assigned === 1
+        )
+      ).toBe(true);
       await expect(
-        saveJudgingConfig(event.id, { ...input, judgesPerProject: 2 })
+        saveJudgingConfig(event.id, {
+          ...input,
+          criteria: [{ ...common, name: 'Renamed' }],
+        })
       ).rejects.toThrow('fixed because scoring has started');
       await expect(
         saveProjectJudgingSubmission({

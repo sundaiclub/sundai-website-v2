@@ -11,7 +11,7 @@ import {
   saveProjectJudgingSubmission,
 } from '@/lib/judgingData';
 
-/** Saves the project's judging track and answers for one judging event. */
+/** Saves the project's judging tracks and answers for one judging event. */
 export async function PUT(
   request: Request,
   props: { params: Promise<{ projectId: string }> }
@@ -101,8 +101,11 @@ export async function PUT(
     const result = await saveProjectJudgingSubmission({
       projectId: params.projectId,
       eventId,
+      trackIds: body.trackIds,
       trackId: body.trackId,
+      answersByTrack: body.answersByTrack,
       answers: body.answers,
+      additionalInfo: body.additionalInfo,
       actorId: hacker.id,
       // Organizers can fix submissions after the window closes.
       bypassWindow: canManageJudging,

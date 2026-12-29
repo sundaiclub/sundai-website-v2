@@ -18,6 +18,7 @@ import type {
   JudgingConfigInput,
   JudgingCriterionConfig,
   JudgingQuestion,
+  JudgingTargetRebalanceResult,
 } from '@/types/judging';
 import { JUDGING_SCORE_MAX, JUDGING_SCORE_MIN } from '@/types/judging';
 
@@ -41,6 +42,7 @@ type DraftTrack = {
 
 type Draft = {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingOpen: boolean;
   judgesPerProject: string;
@@ -78,6 +80,7 @@ function draftFromConfig(config: EventJudgingConfig): Draft {
   const defaults = defaultWindow(config);
   return {
     judgingEnabled: config.judgingEnabled,
+    judgingPitchEnabled: config.judgingPitchEnabled === true,
     projectsHidden: config.projectsHidden,
     judgingOpen: config.judgingOpen,
     judgesPerProject: String(config.judgesPerProject),
@@ -126,6 +129,7 @@ function inputFromDraft(
 ): JudgingConfigInput {
   return {
     judgingEnabled: draft.judgingEnabled,
+    judgingPitchEnabled: draft.judgingPitchEnabled,
     projectsHidden: draft.projectsHidden,
     judgingOpen: draft.judgingOpen,
     judgesPerProject: Number(draft.judgesPerProject),
@@ -152,6 +156,43 @@ function formatWindowTime(value: string | null, timezone: string) {
     timeStyle: 'short',
     timeZone: timezone,
   });
+}
+
+function assignmentCount(count: number) {
+  return `${count} ${count === 1 ? 'assignment' : 'assignments'}`;
+}
+
+function summarizeProjects(titles: string[]) {
+  if (titles.length <= 5) return titles.join(', ');
+  return `${titles.length} projects (${titles.slice(0, 3).join(', ')}, and ${titles.length - 3} more)`;
+}
+
+function setupSavedNotice(rebalance?: JudgingTargetRebalanceResult): {
+  tone: 'success' | 'warning';
+  text: string;
+} {
+  if (!rebalance) return { tone: 'success', text: 'Judging setup saved.' };
+  const parts = ['Judging setup saved.'];
+  if (rebalance.added > 0) {
+    parts.push(`${assignmentCount(rebalance.added)} added.`);
+  }
+  if (rebalance.removed > 0) {
+    parts.push(`${assignmentCount(rebalance.removed)} removed.`);
+  }
+  if (rebalance.undercoveredProjects.length > 0) {
+    parts.push(
+      `Not enough eligible judges to fully cover: ${summarizeProjects(rebalance.undercoveredProjects)}.`
+    );
+  }
+  if (rebalance.overTargetProjects.length > 0) {
+    parts.push(
+      `Kept started or open reviews above the new target for: ${summarizeProjects(rebalance.overTargetProjects)}.`
+    );
+  }
+  const hasWarning =
+    rebalance.undercoveredProjects.length > 0 ||
+    rebalance.overTargetProjects.length > 0;
+  return { tone: hasWarning ? 'warning' : 'success', text: parts.join(' ') };
 }
 
 function CriteriaEditor({
@@ -357,7 +398,7 @@ export default function JudgingSetupEditor({
   const [draft, setDraft] = useState(() => draftFromConfig(config));
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
-    tone: 'success' | 'danger';
+    tone: 'success' | 'danger' | 'warning';
     text: string;
   } | null>(null);
 
@@ -392,10 +433,12 @@ export default function JudgingSetupEditor({
         });
         return;
       }
-      const saved = body as EventJudgingConfig;
+      const { rebalance, ...saved } = body as EventJudgingConfig & {
+        rebalance?: JudgingTargetRebalanceResult;
+      };
       setDraft(draftFromConfig(saved));
       onSaved(saved);
-      setNotice({ tone: 'success', text: 'Judging setup saved.' });
+      setNotice(setupSavedNotice(rebalance));
     } catch {
       setNotice({ tone: 'danger', text: 'Unable to save judging setup.' });
     } finally {
@@ -430,6 +473,9 @@ export default function JudgingSetupEditor({
                 setDraft(current => ({
                   ...current,
                   judgingEnabled: event.target.checked,
+                  judgingPitchEnabled: event.target.checked
+                    ? current.judgingPitchEnabled
+                    : false,
                   projectsHidden: event.target.checked
                     ? true
                     : current.projectsHidden,
@@ -440,7 +486,34 @@ export default function JudgingSetupEditor({
             <span>
               <span className="font-semibold">Enable judging</span>
               <span className={`block text-sm ${classes.mutedText}`}>
-                Participants choose a track and answer its questions.
+                Participants choose one or more tracks and answer their
+                questions.
+              </span>
+            </span>
+          </label>
+          <label
+            className={`flex items-start gap-3 ${
+              draft.judgingEnabled ? '' : 'cursor-not-allowed opacity-50'
+            }`}
+          >
+            <input
+              checked={draft.judgingPitchEnabled}
+              className={`${classes.checkbox} mt-1`}
+              disabled={!draft.judgingEnabled}
+              onChange={event =>
+                setDraft(current => ({
+                  ...current,
+                  judgingPitchEnabled: event.target.checked,
+                }))
+              }
+              type="checkbox"
+            />
+            <span>
+              <span className="font-semibold">Enable pitch</span>
+              <span className={`block text-sm ${classes.mutedText}`}>
+                {draft.judgingEnabled
+                  ? 'Show the Pitch tab on this event and let participants add projects to the pitch queue while the event is live.'
+                  : 'Pitch is already enabled when judging is off. Enable judging to configure pitch alongside judging.'}
               </span>
             </span>
           </label>
@@ -479,7 +552,6 @@ export default function JudgingSetupEditor({
               type="number"
               min="1"
               step="1"
-              disabled={Boolean(config.judgingAssignmentsPublishedAt)}
               value={draft.judgesPerProject}
               onChange={event =>
                 setDraft(current => ({
@@ -489,8 +561,9 @@ export default function JudgingSetupEditor({
               }
             />
             <span className={classes.mutedText}>
-              Applies to every track. Full project coverage takes priority over
-              equal judge workloads.
+              {config.judgingAssignmentsPublishedAt
+                ? 'Applies to every track. Increasing assigns more eligible judges; decreasing removes only unstarted, unopened assignments.'
+                : 'Applies to every track. Full project coverage takes priority over equal judge workloads.'}
             </span>
           </label>
           <label className="flex items-start gap-3">
@@ -579,8 +652,8 @@ export default function JudgingSetupEditor({
 
       {config.judgingAssignmentsPublishedAt && (
         <ManagementAlert>
-          Assignments, tracks, criteria, and submission dates are fixed because
-          scoring has started.
+          Tracks, criteria, and submission dates are fixed because scoring has
+          started.
         </ManagementAlert>
       )}
       <fieldset
@@ -691,7 +764,7 @@ export default function JudgingSetupEditor({
                           description: event.target.value,
                         })
                       }
-                      placeholder="Shown to participants choosing a track (optional)"
+                      placeholder="Shown to participants choosing tracks (optional)"
                       value={track.description}
                     />
                   </label>

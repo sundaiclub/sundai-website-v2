@@ -276,6 +276,43 @@ describe('/organizer/events/[eventId] workspace', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('hides the pitch controller link when judging is enabled without pitch and restores it when pitch is enabled', async () => {
+    mockWorkspaceFetch({
+      ...workspace,
+      event: {
+        ...workspace.event,
+        judgingEnabled: true,
+        judgingPitchEnabled: false,
+      },
+    });
+    const Pitch = loadPitch();
+    renderWorkspace(<Pitch />);
+
+    await screen.findByText('Pitch summary');
+    expect(
+      screen.queryByRole('link', { name: /open pitch controller/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/turn on enable pitch in judging setup/i)
+    ).toBeInTheDocument();
+
+    cleanup();
+    mockWorkspaceFetch({
+      ...workspace,
+      event: {
+        ...workspace.event,
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+      },
+    });
+    renderWorkspace(<Pitch />);
+
+    await screen.findByText('Pitch summary');
+    expect(
+      screen.getByRole('link', { name: /open pitch controller/i })
+    ).toHaveAttribute('href', '/events/boston/ai-build-night?tab=pitch');
+  });
+
   it('shows permission lost without retaining event metadata after access is denied', async () => {
     mockWorkspaceFetch('Forbidden', 403);
     renderWorkspace();

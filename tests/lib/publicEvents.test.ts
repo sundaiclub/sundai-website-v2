@@ -202,12 +202,14 @@ describe('public event helpers', () => {
       const event = redactPublicEventForViewer(
         buildPublicEvent({
           judgingEnabled: true,
+          judgingPitchEnabled: projectsHidden,
           projectsHidden,
           judgingSubmissionsCloseAt: closesAt,
         })
       );
 
       expect(event.judgingEnabled).toBe(true);
+      expect(event.judgingPitchEnabled).toBe(projectsHidden);
       expect(event.projectsHidden).toBe(projectsHidden);
       expect(event.judgingSubmissionsCloseAt).toEqual(closesAt);
     }
@@ -217,6 +219,7 @@ describe('public event helpers', () => {
     const event = redactPublicEventForViewer(buildPublicEvent());
 
     expect(event.judgingEnabled).toBe(false);
+    expect(event.judgingPitchEnabled).toBe(false);
     expect(event.projectsHidden).toBe(false);
     expect(event.judgingSubmissionsCloseAt).toBeNull();
   });

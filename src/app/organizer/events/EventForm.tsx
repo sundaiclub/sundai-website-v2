@@ -229,6 +229,7 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
   const [requireGithubUrl, setRequireGithubUrl] = useState(false);
   const [autoPromoteWaitlist, setAutoPromoteWaitlist] = useState(false);
   const [trackAttendance, setTrackAttendance] = useState(false);
+  const [sendLocationReminder, setSendLocationReminder] = useState(true);
   const [approvedAddress, setApprovedAddress] = useState('');
   const [approvedDetails, setApprovedDetails] = useState('');
   const [guideUrl, setGuideUrl] = useState('');
@@ -397,6 +398,7 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
           );
           setAutoPromoteWaitlist(Boolean(eventPayload.autoPromoteWaitlist));
           setTrackAttendance(Boolean(eventPayload.trackAttendance));
+          setSendLocationReminder(eventPayload.sendLocationReminder !== false);
           setApprovedAddress(
             typeof approvedDetails?.address === 'string'
               ? approvedDetails.address
@@ -820,6 +822,7 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
         applicationMode !== 'OPEN_RSVP' || applicationRequired,
       autoPromoteWaitlist,
       trackAttendance,
+      sendLocationReminder,
       approvedDetailsJson: {
         address: approvedAddress,
         details: approvedDetails,
@@ -1409,9 +1412,11 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
               />
             </label>
             <label className="grid gap-2">
-              <span className="text-sm font-semibold">Guide URL</span>
+              <span className="text-sm font-semibold">
+                Sundai Survival Guide URL
+              </span>
               <input
-                aria-label="Guide URL"
+                aria-label="Sundai Survival Guide URL"
                 className={classes.input}
                 onChange={event => setGuideUrl(event.target.value)}
                 placeholder="https://docs.google.com/presentation/d/…"
@@ -1420,6 +1425,33 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
               <span className={`text-sm ${classes.mutedText}`}>
                 Approved attendees see this slideshow on the event&apos;s Guide
                 tab.
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                aria-label="Send 2-hour location reminder"
+                checked={sendLocationReminder}
+                className={`${classes.checkbox} mt-0.5`}
+                onChange={event =>
+                  setSendLocationReminder(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <span className="grid gap-1">
+                <span className="text-sm font-semibold">
+                  Send 2-hour location reminder
+                </span>
+                <span className={`text-xs ${classes.mutedText}`}>
+                  Automatically email and text all approved hackers the event
+                  location and arrival instructions 2 hours before the event
+                  starts.
+                </span>
+                {loadedEvent?.locationReminderSentAt && (
+                  <span className={`text-xs ${classes.mutedText}`}>
+                    Location reminder sent on{' '}
+                    {formatClosedAt(loadedEvent.locationReminderSentAt)}.
+                  </span>
+                )}
               </span>
             </label>
           </div>
@@ -1481,17 +1513,19 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
             </label>
             <label className="flex items-start gap-2 pt-7">
               <input
-                aria-label="Track attendance"
+                aria-label="Use QR code check-in"
                 checked={trackAttendance}
                 className={`${classes.checkbox} mt-0.5`}
                 onChange={event => setTrackAttendance(event.target.checked)}
                 type="checkbox"
               />
               <span className="grid gap-1">
-                <span className="text-sm font-semibold">Track attendance</span>
+                <span className="text-sm font-semibold">
+                  Use QR code check-in
+                </span>
                 <span className={`text-xs ${classes.mutedText}`}>
                   Approved attendees get a check-in QR code. Turning this on
-                  later sends codes to everyone already approved.
+                  sends codes to everyone already approved.
                 </span>
               </span>
             </label>

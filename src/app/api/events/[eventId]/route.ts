@@ -14,8 +14,10 @@ import {
 } from '@/lib/applicationTemplates';
 import { sanitizeApprovedDetailsJson } from '@/lib/approvedEventDetails';
 import {
+  canAdministerEventWithContext,
   canDecideRegistrationsWithContext,
   canManageEventPitchWithContext,
+  canManageEventSettingsWithContext,
   canManageChapterSettings,
   canViewApprovedOnlyEventDetailsWithContext,
 } from '@/lib/eventManagementAuth';
@@ -31,9 +33,15 @@ import {
   redactPublicEventForViewer,
 } from '@/lib/publicEvents';
 import { requireEventSettingsManager } from '@/lib/eventManagementApi';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
 import { approveEventStaffRegistrations } from '@/lib/eventStaffRegistrations';
 import { sendCheckInTickets } from '@/lib/eventCheckInTickets';
+import { LOCATION_REMINDER_LEAD_MS } from '@/lib/eventLocationReminders';
+import {
+  closeLumaEventBeforeDelete,
+  scheduleLumaEventSync,
+} from '@/lib/lumaEventSync';
 import {
   EventDateTimeInputError,
   parseEventDateTimeInput,
@@ -136,6 +144,8 @@ export async function GET(
         capacity: true,
         applicationMode: true,
         applicationRequired: true,
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
         projectsHidden: true,
         applicationsOpen: true,
         applicationsClosedAt: true,
@@ -229,6 +239,16 @@ export async function GET(
       chapterMembership,
       staff,
     });
+    const viewerCanManageEventSettings = canManageEventSettingsWithContext({
+      actor: viewer,
+      chapterMembership,
+      staff,
+    });
+    const viewerCanAdminister = canAdministerEventWithContext({
+      actor: viewer,
+      chapterMembership,
+      staff,
+    });
     const publicEvent = redactPublicEventForViewer(event, {
       viewerRegistration,
       viewerCanManageRegistrations,
@@ -237,13 +257,15 @@ export async function GET(
       viewerIsSignedIn: Boolean(viewer),
     });
 
+    const pitchEnabled = isEventPitchEnabled(event);
     const pitchPhase = event.pitchSessions?.[0]?.phase ?? null;
     const viewerCanViewPitch =
-      viewerCanViewApprovedDetails ||
-      Boolean(userId && pitchPhase && pitchPhase !== 'VOTING');
+      pitchEnabled &&
+      (viewerCanViewApprovedDetails ||
+        Boolean(userId && pitchPhase && pitchPhase !== 'VOTING'));
 
     if (!viewerCanViewPitch) {
-      return NextResponse.json({
+      return privateJson({
         ...publicEvent,
         ...(event.meetingUrl ? { meetingUrl: event.meetingUrl } : {}),
         canViewPitch: false,
@@ -285,7 +307,7 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({
+    return privateJson({
       ...publicEvent,
       ...(event.meetingUrl ? { meetingUrl: event.meetingUrl } : {}),
       canViewPitch: true,
@@ -294,6 +316,8 @@ export async function GET(
         ? { phase: publicEvent.pitchSession.phase }
         : null,
       canManagePitch: viewerCanManagePitch,
+      canManageEventSettings: viewerCanManageEventSettings,
+      canAdminister: viewerCanAdminister,
       staff: pitchEvent?.staff ?? [],
       pitchSessions: (pitchEvent?.pitchSessions ?? []).map(session => ({
         ...session,
@@ -325,6 +349,8 @@ export async function PATCH(
         chapterId: true,
         applicationMode: true,
         trackAttendance: true,
+        startTime: true,
+        locationReminderSentAt: true,
       },
     });
     if (!existingEvent) return new NextResponse('Not Found', { status: 404 });
@@ -364,6 +390,7 @@ export async function PATCH(
       applicationsClosedById,
       applicationsCloseReason,
       trackAttendance,
+      sendLocationReminder,
       staff,
       mcIds,
       votingEndTime,
@@ -423,6 +450,16 @@ export async function PATCH(
       );
     }
 
+    if (
+      sendLocationReminder !== undefined &&
+      typeof sendLocationReminder !== 'boolean'
+    ) {
+      return NextResponse.json(
+        { message: 'sendLocationReminder must be a boolean' },
+        { status: 400 }
+      );
+    }
+
     const nextApplicationMode =
       parsedApplicationMode ?? existingEvent.applicationMode;
     const nextApplicationRequired =
@@ -475,7 +512,7 @@ export async function PATCH(
     const normalizedGuideUrl =
       guideUrl === undefined
         ? undefined
-        : normalizeOptionalHttpsUrl(guideUrl, 'Guide URL');
+        : normalizeOptionalHttpsUrl(guideUrl, 'Sundai Survival Guide URL');
 
     if (applicationQuestionsJson !== undefined) {
       parseTemplateFieldsJson(
@@ -498,6 +535,19 @@ export async function PATCH(
 
     const pitchConfigChanged =
       votingEndTime !== undefined || topProjectCount !== undefined;
+    const existingStartMs =
+      existingEvent.startTime instanceof Date
+        ? existingEvent.startTime.getTime()
+        : typeof existingEvent.startTime === 'string'
+          ? new Date(existingEvent.startTime).getTime()
+          : null;
+    const resetLocationReminder = Boolean(
+      existingEvent.locationReminderSentAt &&
+        parsedStartTime &&
+        existingStartMs !== null &&
+        parsedStartTime.getTime() !== existingStartMs &&
+        parsedStartTime.getTime() > Date.now() + LOCATION_REMINDER_LEAD_MS
+    );
 
     const eventUpdate = prisma.event.update({
       where: { id: params.eventId },
@@ -585,6 +635,12 @@ export async function PATCH(
         ...(trackAttendance !== undefined && {
           trackAttendance,
         }),
+        ...(sendLocationReminder !== undefined && {
+          sendLocationReminder,
+        }),
+        ...(resetLocationReminder && {
+          locationReminderSentAt: null,
+        }),
       },
     });
 
@@ -657,6 +713,7 @@ export async function PATCH(
     if (event && trackAttendance === true && !existingEvent.trackAttendance) {
       await sendCheckInTickets({ eventId: event.id, actorId: user.id });
     }
+    scheduleLumaEventSync(params.eventId);
 
     return privateJson(event);
   } catch (error) {
@@ -709,6 +766,8 @@ export async function DELETE(
         { status: 409 }
       );
     }
+
+    await closeLumaEventBeforeDelete(event.id);
 
     const pitchSessions = await prisma.pitchSession.findMany({
       where: { eventId: event.id },

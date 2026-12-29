@@ -319,3 +319,216 @@ export function pullJudgingAssignments(input: {
   }
   return { added, moved };
 }
+
+/**
+ * Adjusts live assignments when an organizer changes judges per project after
+ * scoring has started.
+ *
+ * - Decreasing removes only unstarted, non-completed, non-open assignments from
+ *   the busiest judges first, deepest in each judge's queue first.
+ * - Increasing assigns additional eligible judges to under-covered projects,
+ *   handling the scarcest projects first and favoring the least-loaded judges.
+ */
+export function rebalanceJudgingTarget(input: {
+  judges: Array<{ id: string; trackIds: string[] }>;
+  projects: Array<{ id: string; trackId: string }>;
+  assignments: LiveAssignment[];
+  judgesPerProject: number;
+  trackOrder: string[];
+}): {
+  added: Array<{ judgeId: string; submissionId: string }>;
+  removed: Array<{ judgeId: string; submissionId: string }>;
+  undercovered: string[];
+  overTarget: string[];
+} {
+  if (
+    !Number.isSafeInteger(input.judgesPerProject) ||
+    input.judgesPerProject < 1
+  ) {
+    throw new Error('Judges per project must be a positive whole number.');
+  }
+
+  const trackOf = new Map(input.projects.map(item => [item.id, item.trackId]));
+  const assignments = input.assignments
+    .filter(item => trackOf.has(item.submissionId))
+    .map(item => ({ ...item }));
+  const orderedJudges = [...input.judges].sort((a, b) =>
+    a.id.localeCompare(b.id)
+  );
+  const judgeById = new Map(orderedJudges.map(judge => [judge.id, judge]));
+
+  const coverageOf = (submissionId: string) =>
+    assignments.filter(item => item.submissionId === submissionId).length;
+  const remainingLoad = (judgeId: string) =>
+    assignments.filter(item => item.judgeId === judgeId && !item.complete)
+      .length;
+  const totalLoad = (judgeId: string) =>
+    assignments.filter(item => item.judgeId === judgeId).length;
+  const trackLoad = (judgeId: string, trackId: string) =>
+    assignments.filter(
+      item =>
+        item.judgeId === judgeId && trackOf.get(item.submissionId) === trackId
+    ).length;
+  const hasAssignment = (judgeId: string, submissionId: string) =>
+    assignments.some(
+      item => item.judgeId === judgeId && item.submissionId === submissionId
+    );
+
+  // Remove excess unstarted assignments first so freed judges can cover gaps.
+  const removed: Array<{ judgeId: string; submissionId: string }> = [];
+  while (true) {
+    const overCovered = new Map<string, number>();
+    for (const project of input.projects) {
+      const excess = coverageOf(project.id) - input.judgesPerProject;
+      if (excess > 0) overCovered.set(project.id, excess);
+    }
+    if (overCovered.size === 0) break;
+
+    const depthsByJudge = new Map<string, Map<string, number>>();
+    for (const judge of orderedJudges) {
+      const owned = assignments.filter(item => item.judgeId === judge.id);
+      depthsByJudge.set(
+        judge.id,
+        queueDepths(judge, owned, trackOf, input.trackOrder)
+      );
+    }
+
+    let best: {
+      index: number;
+      inactive: boolean;
+      remaining: number;
+      total: number;
+      depth: number;
+      excess: number;
+      judgeId: string;
+      submissionId: string;
+    } | null = null;
+
+    for (let index = 0; index < assignments.length; index += 1) {
+      const item = assignments[index];
+      const excess = overCovered.get(item.submissionId);
+      if (!excess) continue;
+      if (item.started || item.complete || item.viewing) continue;
+
+      const judge = judgeById.get(item.judgeId);
+      const trackId = trackOf.get(item.submissionId)!;
+      const inactive = !judge || !judge.trackIds.includes(trackId);
+      const remaining = remainingLoad(item.judgeId);
+      const total = totalLoad(item.judgeId);
+      const depth =
+        depthsByJudge.get(item.judgeId)?.get(item.submissionId) ?? -1;
+
+      const better =
+        !best ||
+        (inactive && !best.inactive) ||
+        (inactive === best.inactive &&
+          (remaining > best.remaining ||
+            (remaining === best.remaining &&
+              (total > best.total ||
+                (total === best.total &&
+                  (depth > best.depth ||
+                    (depth === best.depth &&
+                      (excess > best.excess ||
+                        (excess === best.excess &&
+                          (item.judgeId.localeCompare(best.judgeId) < 0 ||
+                            (item.judgeId === best.judgeId &&
+                              item.submissionId.localeCompare(
+                                best.submissionId
+                              ) < 0)))))))))));
+
+      if (better) {
+        best = {
+          index,
+          inactive,
+          remaining,
+          total,
+          depth,
+          excess,
+          judgeId: item.judgeId,
+          submissionId: item.submissionId,
+        };
+      }
+    }
+
+    if (!best) break;
+    assignments.splice(best.index, 1);
+    removed.push({ judgeId: best.judgeId, submissionId: best.submissionId });
+  }
+
+  // Fill projects below target: scarcest projects first, least-loaded judges first.
+  const added: Array<{ judgeId: string; submissionId: string }> = [];
+  while (true) {
+    let targetProject: {
+      id: string;
+      trackId: string;
+      coverage: number;
+      eligible: Array<{ id: string; trackIds: string[] }>;
+    } | null = null;
+
+    for (const project of input.projects) {
+      const coverage = coverageOf(project.id);
+      if (coverage >= input.judgesPerProject) continue;
+      const eligible = orderedJudges.filter(
+        judge =>
+          judge.trackIds.includes(project.trackId) &&
+          !hasAssignment(judge.id, project.id)
+      );
+      if (eligible.length === 0) continue;
+
+      if (
+        !targetProject ||
+        eligible.length < targetProject.eligible.length ||
+        (eligible.length === targetProject.eligible.length &&
+          (coverage < targetProject.coverage ||
+            (coverage === targetProject.coverage &&
+              project.id.localeCompare(targetProject.id) < 0)))
+      ) {
+        targetProject = {
+          id: project.id,
+          trackId: project.trackId,
+          coverage,
+          eligible,
+        };
+      }
+    }
+
+    if (!targetProject) break;
+
+    const bestJudge = targetProject.eligible.reduce((best, candidate) => {
+      const bestRemaining = remainingLoad(best.id);
+      const candRemaining = remainingLoad(candidate.id);
+      if (candRemaining !== bestRemaining) {
+        return candRemaining < bestRemaining ? candidate : best;
+      }
+      const bestTotal = totalLoad(best.id);
+      const candTotal = totalLoad(candidate.id);
+      if (candTotal !== bestTotal) {
+        return candTotal < bestTotal ? candidate : best;
+      }
+      const bestTrack = trackLoad(best.id, targetProject!.trackId);
+      const candTrack = trackLoad(candidate.id, targetProject!.trackId);
+      if (candTrack !== bestTrack) {
+        return candTrack < bestTrack ? candidate : best;
+      }
+      return candidate.id.localeCompare(best.id) < 0 ? candidate : best;
+    });
+
+    assignments.push({
+      judgeId: bestJudge.id,
+      submissionId: targetProject.id,
+      started: false,
+      viewing: false,
+      complete: false,
+    });
+    added.push({ judgeId: bestJudge.id, submissionId: targetProject.id });
+  }
+
+  const undercovered = input.projects
+    .filter(project => coverageOf(project.id) < input.judgesPerProject)
+    .map(project => project.id);
+  const overTarget = input.projects
+    .filter(project => coverageOf(project.id) > input.judgesPerProject)
+    .map(project => project.id);
+
+  return { added, removed, undercovered, overTarget };
+}

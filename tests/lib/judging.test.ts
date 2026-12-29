@@ -1,5 +1,6 @@
 import {
   composeJudgingDescription,
+  composeMultiTrackJudgingDescription,
   isJudgingSubmissionWindowOpen,
   isValidJudgingScore,
   limitToOneJudgingEvent,
@@ -65,6 +66,52 @@ describe('judging questions and answers', () => {
       })
     ).toBe(
       '### What problem does it solve?\n\nFood waste\n\n### Additional info\n\nDemo at 5pm'
+    );
+  });
+
+  it('builds a multi-track description grouped by track without colliding question IDs', () => {
+    const aiTrack = {
+      id: 'track-ai',
+      name: 'AI',
+      questions: [
+        { id: 'q1', prompt: 'What model did you use?', required: true },
+      ],
+    };
+    const hardwareTrack = {
+      id: 'track-hw',
+      name: 'Hardware',
+      questions: [
+        { id: 'q1', prompt: 'What board did you use?', required: true },
+      ],
+    };
+    const emptyTrack = {
+      id: 'track-general',
+      name: 'General',
+      questions: [{ id: 'opt', prompt: 'Optional', required: false }],
+    };
+
+    expect(
+      composeMultiTrackJudgingDescription(
+        [aiTrack],
+        { 'track-ai': { q1: 'Gemini' } },
+        'Demo at 5pm'
+      )
+    ).toBe(
+      '### What model did you use?\n\nGemini\n\n### Additional info\n\nDemo at 5pm'
+    );
+
+    expect(
+      composeMultiTrackJudgingDescription(
+        [aiTrack, hardwareTrack, emptyTrack],
+        {
+          'track-ai': { q1: 'Gemini' },
+          'track-hw': { q1: 'ESP32' },
+          'track-general': { opt: '   ' },
+        },
+        'Demo at 5pm'
+      )
+    ).toBe(
+      '## AI\n\n### What model did you use?\n\nGemini\n\n## Hardware\n\n### What board did you use?\n\nESP32\n\n### Additional info\n\nDemo at 5pm'
     );
   });
 });

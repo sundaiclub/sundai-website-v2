@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentHacker, unauthorized } from '@/lib/eventManagementApi';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { loadProjectJudgingOptions } from '@/lib/judgingData';
 import {
   projectEventAccessWhere,
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
         title: true,
         requireGithubUrl: true,
         judgingEnabled: true,
+        judgingPitchEnabled: true,
         startTime: true,
         endTime: true,
         image: { select: { url: true, alt: true } },
@@ -97,7 +99,7 @@ export async function GET(request: Request) {
         return {
           ...event,
           pitchQueueOpen: Boolean(
-            !event.judgingEnabled &&
+            isEventPitchEnabled(event) &&
               pitch &&
               pitch.phase !== 'FINISHED' &&
               event.startTime <= now &&

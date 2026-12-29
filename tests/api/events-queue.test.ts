@@ -74,6 +74,63 @@ describe('queue endpoints', () => {
     expect(res.status).toBe(401);
   });
 
+  it('rejects joining the pitch queue on a judged event unless judgingPitchEnabled is true', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-1' });
+    prisma.hacker.findUnique.mockResolvedValue({ id: 'h1', role: 'HACKER' });
+    prisma.pitchSession.findFirst.mockResolvedValue({
+      id: 'ps1',
+      phase: 'VOTING',
+      event: {
+        chapterId: 'chapter-boston',
+        startTime: new Date(Date.now() - 60_000),
+        endTime: new Date(Date.now() + 60_000),
+        judgingEnabled: true,
+        judgingPitchEnabled: false,
+      },
+    });
+
+    const blocked = await POST_JOIN(
+      new NextRequest('http://localhost/api/events/e1/pitch/queue', {
+        method: 'POST',
+        body: JSON.stringify({ projectId: 'p1' }),
+      }),
+      { params: { eventId: 'e1' } }
+    );
+    expect(blocked.status).toBe(400);
+    expect(await blocked.json()).toEqual({
+      message: 'Pitch is not enabled for this event',
+    });
+
+    prisma.pitchSession.findFirst.mockResolvedValue({
+      id: 'ps1',
+      phase: 'VOTING',
+      event: {
+        chapterId: 'chapter-boston',
+        startTime: new Date(Date.now() - 60_000),
+        endTime: new Date(Date.now() + 60_000),
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+      },
+    });
+    prisma.project.findUnique.mockResolvedValue({
+      id: 'p1',
+      launchLeadId: 'h1',
+      participants: [],
+    });
+    prisma.pitchProject.findUnique.mockResolvedValue(null);
+    prisma.pitchProject.findFirst.mockResolvedValue(null);
+    prisma.pitchProject.create.mockResolvedValue({ id: 'entry-1' });
+
+    const allowed = await POST_JOIN(
+      new NextRequest('http://localhost/api/events/e1/pitch/queue', {
+        method: 'POST',
+        body: JSON.stringify({ projectId: 'p1' }),
+      }),
+      { params: { eventId: 'e1' } }
+    );
+    expect(allowed.status).toBe(200);
+  });
+
   it.each([
     [null, 400],
     ['https://gitlab.com/team/project', 400],

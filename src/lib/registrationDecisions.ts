@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { notifyEventDecision } from '@/lib/eventDecisionNotifications';
+import { announceRegistrationDecision } from '@/lib/registrationAnnouncements';
 import { updateEventRegistrationStatus } from '@/lib/eventRegistrations';
 import type {
   EntityId,
@@ -62,8 +62,9 @@ export type RegistrationStatusChange = {
 };
 
 /**
- * Updates the registration status with an audit entry and notifies the
- * applicant when a decision status changed. Callers check permissions.
+ * Updates the registration status with an audit entry and announces the
+ * decision to the applicant, on Sundai and on Luma, when a decision status
+ * changed. Callers check permissions.
  */
 export async function applyRegistrationStatusChange(
   change: RegistrationStatusChange
@@ -83,7 +84,7 @@ export async function applyRegistrationStatusChange(
     change.previousStatus !== change.toStatus &&
     isNotifiedDecisionStatus(change.toStatus)
   ) {
-    await notifyEventDecision({
+    await announceRegistrationDecision({
       eventId: change.eventId,
       registrationId: change.registrationId,
       status: change.toStatus,

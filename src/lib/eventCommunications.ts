@@ -712,7 +712,7 @@ export async function snapshotEventCommunicationAudience({
 }: {
   db?: Pick<PrismaClient, '$transaction'>;
   communicationId: string;
-  senderId: string;
+  senderId?: string | null;
   audience: CommunicationAudienceResolution;
   previewFingerprint: string;
   // Pass a function to personalize each recipient's email.
@@ -727,7 +727,7 @@ export async function snapshotEventCommunicationAudience({
       where: { id: communicationId, status: 'DRAFT' },
       data: {
         status: 'SENDING',
-        sentById: senderId,
+        sentById: senderId ?? null,
         previewFingerprint,
         recipientCount: audience.recipients.length,
         sentCount: 0,

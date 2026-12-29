@@ -17,6 +17,9 @@ export interface JudgingQuestion {
 /** Answers keyed by question id, plus the always-present additional info. */
 export type JudgingAnswers = Record<string, string>;
 
+/** Per-track answers keyed by track id. */
+export type JudgingAnswersByTrack = Record<EntityId, JudgingAnswers>;
+
 export interface JudgingCriterionConfig {
   id: EntityId;
   trackId: EntityId | null;
@@ -36,6 +39,7 @@ export interface JudgingTrackConfig {
 
 export interface JudgingSettings {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingOpen: boolean;
   judgesPerProject: number;
@@ -64,6 +68,16 @@ export interface JudgeRebalanceResult {
   pulled: number;
   /** Titles of released projects no other eligible judge could take. */
   uncoveredProjects: string[];
+}
+
+/** How changing judges per project during scoring adjusted live assignments. */
+export interface JudgingTargetRebalanceResult {
+  added: number;
+  removed: number;
+  /** Titles of projects still below the target because no more eligible judges exist. */
+  undercoveredProjects: string[];
+  /** Titles of projects still above the target because remaining assignments are started or open. */
+  overTargetProjects: string[];
 }
 
 export interface EventJudgingConfig extends JudgingSettings {
@@ -101,7 +115,11 @@ export interface ProjectJudgingOption {
     description: string | null;
     questions: JudgingQuestion[];
   }>;
-  submission: { trackId: EntityId; answers: JudgingAnswers } | null;
+  submission: {
+    trackIds: EntityId[];
+    answersByTrack: JudgingAnswersByTrack;
+    additionalInfo: string;
+  } | null;
 }
 
 export interface JudgeProjectView {

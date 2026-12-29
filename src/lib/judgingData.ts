@@ -6,6 +6,7 @@ import {
   allocateJudgingAssignments,
   pullJudgingAssignments,
   reassignJudgingAssignments,
+  rebalanceJudgingTarget,
 } from '@/lib/judgingAssignments';
 import {
   EventDateTimeInputError,
@@ -17,12 +18,13 @@ import {
   normalizeJudgeEmail,
 } from '@/lib/judgingAccess';
 import {
-  composeJudgingDescription,
+  composeMultiTrackJudgingDescription,
   hasJudgingConcluded,
   isJudgingSubmissionWindowOpen,
   isJudgingReviewComplete,
   isValidJudgingScore,
   judgingAnswerList,
+  MAX_JUDGING_ANSWER_LENGTH,
   missingRequiredJudgingAnswers,
   normalizeJudgingAnswers,
   normalizeReviewScores,
@@ -34,18 +36,21 @@ import {
   type ScoredReview,
 } from '@/lib/judging';
 import {
+  ADDITIONAL_INFO_KEY,
   JUDGING_SCORE_MAX,
   JUDGING_SCORE_MIN,
   type EventJudgingConfig,
   type JudgeRebalanceResult,
   type JudgePanelPayload,
   type JudgingAnswers,
+  type JudgingAnswersByTrack,
   type JudgingAssignmentPreview,
   type JudgingConfigInput,
   type JudgingCriterionConfig,
   type JudgingLeaderboardRow,
   type JudgingQuestion,
   type JudgingResults,
+  type JudgingTargetRebalanceResult,
   type ProjectJudgingOption,
 } from '@/types/judging';
 
@@ -272,6 +277,7 @@ export async function loadJudgingConfig(
       endTime: true,
       timezone: true,
       judgingEnabled: true,
+      judgingPitchEnabled: true,
       projectsHidden: true,
       judgingOpen: true,
       judgesPerProject: true,
@@ -319,6 +325,7 @@ export async function loadJudgingConfig(
   const criteria = event.judgingCriteria.map(toCriterion);
   return {
     judgingEnabled: event.judgingEnabled,
+    judgingPitchEnabled: event.judgingPitchEnabled,
     projectsHidden: event.projectsHidden,
     judgingOpen: event.judgingOpen,
     judgesPerProject: event.judgesPerProject,
@@ -435,13 +442,14 @@ function cleanQuestions(value: unknown, trackName: string): JudgingQuestion[] {
 export async function saveJudgingConfig(
   eventId: string,
   input: JudgingConfigInput
-): Promise<void> {
+): Promise<JudgingTargetRebalanceResult | null> {
   return withJudgingEventLock(eventId, async tx => {
     const event = await tx.event.findUnique({
       where: { id: eventId },
       select: {
         timezone: true,
         judgingEnabled: true,
+        judgingPitchEnabled: true,
         projectsHidden: true,
         judgesPerProject: true,
         judgingAssignmentsPublishedAt: true,
@@ -456,6 +464,12 @@ export async function saveJudgingConfig(
       typeof input.projectsHidden !== 'boolean'
     ) {
       throw new JudgingError('Project visibility must be on or off.');
+    }
+    if (
+      input.judgingPitchEnabled !== undefined &&
+      typeof input.judgingPitchEnabled !== 'boolean'
+    ) {
+      throw new JudgingError('Pitch setting must be on or off.');
     }
     const opensAt = optionalDate(
       input.judgingSubmissionsOpenAt,
@@ -481,6 +495,10 @@ export async function saveJudgingConfig(
     }
     const scoringOpen =
       input.judgingEnabled === true && input.judgingOpen === true;
+    const judgingPitchEnabled =
+      input.judgingEnabled === true
+        ? (input.judgingPitchEnabled ?? event.judgingPitchEnabled ?? false)
+        : false;
     if (scoringOpen && !event.judgingAssignmentsPublishedAt) {
       const effectiveClose = closesAt ?? event.endTime;
       if (!effectiveClose || effectiveClose >= new Date()) {
@@ -559,7 +577,6 @@ export async function saveJudgingConfig(
         criteria: currentCriteria(track.id),
       }));
       if (
-        input.judgesPerProject !== event.judgesPerProject ||
         JSON.stringify(tracks) !== JSON.stringify(currentTracks) ||
         JSON.stringify(eventCriteria) !==
           JSON.stringify(currentCriteria(null)) ||
@@ -567,7 +584,7 @@ export async function saveJudgingConfig(
         iso(closesAt) !== iso(event.judgingSubmissionsCloseAt)
       ) {
         throw new JudgingError(
-          'Assignments, tracks, criteria, and submission dates are fixed because scoring has started.',
+          'Tracks, criteria, and submission dates are fixed because scoring has started.',
           409
         );
       }
@@ -575,11 +592,16 @@ export async function saveJudgingConfig(
         where: { id: eventId },
         data: {
           judgingEnabled: input.judgingEnabled === true,
+          judgingPitchEnabled,
           judgingOpen: scoringOpen,
           projectsHidden: input.projectsHidden ?? event.projectsHidden,
+          judgesPerProject: input.judgesPerProject,
         },
       });
-      return;
+      if (input.judgesPerProject !== event.judgesPerProject) {
+        return rebalancePublishedTarget(tx, eventId);
+      }
+      return null;
     }
 
     for (const track of tracks) {
@@ -606,6 +628,7 @@ export async function saveJudgingConfig(
       where: { id: eventId },
       data: {
         judgingEnabled: input.judgingEnabled === true,
+        judgingPitchEnabled,
         projectsHidden:
           input.projectsHidden ??
           (input.judgingEnabled === true && !event.judgingEnabled
@@ -723,6 +746,7 @@ export async function saveJudgingConfig(
         data: { judgingAssignmentsPublishedAt: new Date() },
       });
     }
+    return null;
   });
 }
 
@@ -1115,7 +1139,8 @@ export async function loadJudgingResults(
     (a, b) =>
       (b.normalizedScore ?? -Infinity) - (a.normalizedScore ?? -Infinity) ||
       (b.rawScore ?? -Infinity) - (a.rawScore ?? -Infinity) ||
-      a.title.localeCompare(b.title)
+      a.title.localeCompare(b.title) ||
+      a.trackName.localeCompare(b.trackName)
   );
 
   return {
@@ -1182,14 +1207,44 @@ export async function loadProjectJudgingOptions(
     });
     options.set(track.eventId, option);
   }
+  const submissionsByEvent = new Map<
+    string,
+    Array<{ trackId: string; answers: JudgingAnswers }>
+  >();
   for (const submission of submissions) {
-    const option = options.get(submission.eventId);
-    if (option) {
-      option.submission = {
-        trackId: submission.trackId,
-        answers: parseJudgingAnswers(submission.answersJson),
-      };
+    const list = submissionsByEvent.get(submission.eventId) ?? [];
+    list.push({
+      trackId: submission.trackId,
+      answers: parseJudgingAnswers(submission.answersJson),
+    });
+    submissionsByEvent.set(submission.eventId, list);
+  }
+  for (const [eventId, eventSubmissions] of submissionsByEvent) {
+    const option = options.get(eventId);
+    if (!option) continue;
+    const trackOrder = new Map(
+      option.tracks.map((track, index) => [track.id, index])
+    );
+    const ordered = [...eventSubmissions].sort(
+      (a, b) =>
+        (trackOrder.get(a.trackId) ?? Number.MAX_SAFE_INTEGER) -
+        (trackOrder.get(b.trackId) ?? Number.MAX_SAFE_INTEGER)
+    );
+    const answersByTrack: JudgingAnswersByTrack = {};
+    let additionalInfo = '';
+    for (const item of ordered) {
+      const { [ADDITIONAL_INFO_KEY]: itemAdditionalInfo, ...trackAnswers } =
+        item.answers;
+      answersByTrack[item.trackId] = trackAnswers;
+      if (!additionalInfo && itemAdditionalInfo?.trim()) {
+        additionalInfo = itemAdditionalInfo;
+      }
     }
+    option.submission = {
+      trackIds: ordered.map(item => item.trackId),
+      answersByTrack,
+      additionalInfo,
+    };
   }
   return options;
 }
@@ -1218,14 +1273,17 @@ export function judgingSubmissionWindowWhere(
 }
 
 /**
- * Saves a participant's track and answers for a judging event and regenerates
- * the project's long description from them.
+ * Saves a participant's selected tracks and answers for a judging event and
+ * regenerates the project's long description from them.
  */
 export async function saveProjectJudgingSubmission(input: {
   projectId: string;
   eventId: string;
-  trackId: unknown;
-  answers: unknown;
+  trackIds?: unknown;
+  trackId?: unknown;
+  answersByTrack?: unknown;
+  answers?: unknown;
+  additionalInfo?: unknown;
   actorId: string;
   bypassWindow: boolean;
 }): Promise<{ description: string }> {
@@ -1237,7 +1295,8 @@ export async function saveProjectJudgingSubmission(input: {
           ...judgingEventSelect,
           judgingAssignmentsPublishedAt: true,
           judgingTracks: {
-            select: { id: true, questionsJson: true },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+            select: { id: true, name: true, questionsJson: true },
           },
         },
       }),
@@ -1259,16 +1318,15 @@ export async function saveProjectJudgingSubmission(input: {
         404
       );
     }
-    const existing = await tx.judgingSubmission.findUnique({
+    const existing = await tx.judgingSubmission.findMany({
       where: {
-        eventId_projectId: {
-          eventId: input.eventId,
-          projectId: input.projectId,
-        },
+        eventId: input.eventId,
+        projectId: input.projectId,
       },
       select: { id: true, trackId: true },
     });
-    const canEditAfterJudging = Boolean(existing) && hasJudgingConcluded(event);
+    const canEditAfterJudging =
+      existing.length > 0 && hasJudgingConcluded(event);
     if (
       !input.bypassWindow &&
       !canEditAfterJudging &&
@@ -1284,51 +1342,134 @@ export async function saveProjectJudgingSubmission(input: {
       );
     }
 
-    const track = event.judgingTracks.find(item => item.id === input.trackId);
-    if (!track) throw new JudgingError('Choose a track for this project.');
-    const questions = parseJudgingQuestions(track.questionsJson);
-    const answers: JudgingAnswers = normalizeJudgingAnswers(
-      questions,
-      parseJudgingAnswers(input.answers)
+    const rawTrackIds = Array.isArray(input.trackIds)
+      ? input.trackIds
+      : typeof input.trackId === 'string' && input.trackId
+        ? [input.trackId]
+        : [];
+    const requestedTrackIds = Array.from(
+      new Set(
+        rawTrackIds.filter(
+          (id): id is string => typeof id === 'string' && id.length > 0
+        )
+      )
     );
-    const missing = missingRequiredJudgingAnswers(questions, answers);
-    if (missing.length) {
-      throw new JudgingError(`Answer "${missing[0].prompt}" before saving.`);
+    if (requestedTrackIds.length === 0) {
+      throw new JudgingError('Choose at least one track for this project.');
+    }
+    const tracksById = new Map(
+      event.judgingTracks.map(track => [track.id, track])
+    );
+    if (requestedTrackIds.some(id => !tracksById.has(id))) {
+      throw new JudgingError('Choose valid tracks for this project.');
+    }
+    const selectedTracks = event.judgingTracks
+      .filter(track => requestedTrackIds.includes(track.id))
+      .map(track => ({
+        id: track.id,
+        name: track.name,
+        questions: parseJudgingQuestions(track.questionsJson),
+      }));
+
+    const rawAnswersByTrack =
+      input.answersByTrack &&
+      typeof input.answersByTrack === 'object' &&
+      !Array.isArray(input.answersByTrack)
+        ? (input.answersByTrack as Record<string, unknown>)
+        : null;
+    const legacyAnswers = parseJudgingAnswers(input.answers);
+    const rawAdditionalInfo =
+      typeof input.additionalInfo === 'string'
+        ? input.additionalInfo
+        : (legacyAnswers[ADDITIONAL_INFO_KEY] ??
+          selectedTracks
+            .map(track =>
+              rawAnswersByTrack
+                ? parseJudgingAnswers(rawAnswersByTrack[track.id])[
+                    ADDITIONAL_INFO_KEY
+                  ]
+                : ''
+            )
+            .find(value => value?.trim()) ??
+          '');
+    const additionalInfo = rawAdditionalInfo
+      .trim()
+      .slice(0, MAX_JUDGING_ANSWER_LENGTH);
+
+    const normalizedByTrack: JudgingAnswersByTrack = {};
+    for (const track of selectedTracks) {
+      const trackRaw = rawAnswersByTrack
+        ? parseJudgingAnswers(rawAnswersByTrack[track.id])
+        : legacyAnswers;
+      const trackAnswers = normalizeJudgingAnswers(track.questions, {
+        ...trackRaw,
+        [ADDITIONAL_INFO_KEY]: additionalInfo,
+      });
+      const missing = missingRequiredJudgingAnswers(
+        track.questions,
+        trackAnswers
+      );
+      if (missing.length) {
+        throw new JudgingError(`Answer "${missing[0].prompt}" before saving.`);
+      }
+      normalizedByTrack[track.id] = trackAnswers;
     }
 
-    const description = composeJudgingDescription(questions, answers);
-    const answersJson = answers as Prisma.InputJsonValue;
+    const existingTrackIds = new Set(existing.map(item => item.trackId));
+    const selectedTrackIdSet = new Set(selectedTracks.map(track => track.id));
+    const tracksChanged =
+      existingTrackIds.size !== selectedTrackIdSet.size ||
+      selectedTracks.some(track => !existingTrackIds.has(track.id));
     if (
       event.judgingAssignmentsPublishedAt &&
-      (!existing || existing.trackId !== track.id)
+      (existing.length === 0 || tracksChanged)
     ) {
       throw new JudgingError(
         'Project assignments are fixed because scoring has started.',
         409
       );
     }
-    if (existing && existing.trackId !== track.id) {
-      // Scores from the previous track's judges no longer apply.
+
+    const removedSubmissions = existing.filter(
+      item => !selectedTrackIdSet.has(item.trackId)
+    );
+    if (removedSubmissions.length > 0) {
+      const removedIds = removedSubmissions.map(item => item.id);
+      // Scores from deselected tracks no longer apply.
       await tx.judgingReview.deleteMany({
-        where: { submissionId: existing.id },
+        where: { submissionId: { in: removedIds } },
+      });
+      await tx.judgingSubmission.deleteMany({
+        where: { id: { in: removedIds } },
       });
     }
-    await tx.judgingSubmission.upsert({
-      where: {
-        eventId_projectId: {
+
+    for (const track of selectedTracks) {
+      const answersJson = normalizedByTrack[track.id] as Prisma.InputJsonValue;
+      await tx.judgingSubmission.upsert({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: input.eventId,
+            projectId: input.projectId,
+            trackId: track.id,
+          },
+        },
+        create: {
           eventId: input.eventId,
           projectId: input.projectId,
+          trackId: track.id,
+          answersJson,
+          submittedById: input.actorId,
         },
-      },
-      create: {
-        eventId: input.eventId,
-        projectId: input.projectId,
-        trackId: track.id,
-        answersJson,
-        submittedById: input.actorId,
-      },
-      update: { trackId: track.id, answersJson },
-    });
+        update: { answersJson },
+      });
+    }
+
+    const description = composeMultiTrackJudgingDescription(
+      selectedTracks,
+      normalizedByTrack,
+      additionalInfo
+    );
     await tx.project.update({
       where: { id: input.projectId },
       data: { description },
@@ -1673,6 +1814,47 @@ async function rebalancePublishedAssignments(
     result.pulled = added.length + moved.length;
   }
   return result;
+}
+
+/**
+ * Adjusts published assignments after `judgesPerProject` changes during
+ * scoring: adds eligible judges for under-covered projects and removes only
+ * unstarted, non-open assignments from over-covered projects.
+ */
+async function rebalancePublishedTarget(
+  tx: Prisma.TransactionClient,
+  eventId: string
+): Promise<JudgingTargetRebalanceResult | null> {
+  const state = await publishedAssignmentState(tx, eventId);
+  if (!state) return null;
+  const { added, removed, undercovered, overTarget } =
+    rebalanceJudgingTarget(state);
+
+  const removedByJudge = new Map<string, string[]>();
+  for (const item of removed) {
+    removedByJudge.set(item.judgeId, [
+      ...(removedByJudge.get(item.judgeId) ?? []),
+      item.submissionId,
+    ]);
+  }
+  for (const [judgeId, submissionIds] of Array.from(removedByJudge)) {
+    await tx.judgingAssignment.deleteMany({
+      where: { judgeId, submissionId: { in: submissionIds } },
+    });
+  }
+  if (added.length) {
+    await tx.judgingAssignment.createMany({ data: added });
+  }
+
+  const titleOf = new Map(
+    state.projects.map(project => [project.id, project.title])
+  );
+  return {
+    added: added.length,
+    removed: removed.length,
+    undercoveredProjects: undercovered.map(id => titleOf.get(id)!),
+    overTargetProjects: overTarget.map(id => titleOf.get(id)!),
+  };
 }
 
 /**

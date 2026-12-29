@@ -2,6 +2,7 @@ import {
   allocateJudgingAssignments as allocate,
   pullJudgingAssignments as pull,
   reassignJudgingAssignments as reassign,
+  rebalanceJudgingTarget as rebalanceTarget,
 } from '@/lib/judgingAssignments';
 import { orderForJudge } from '@/lib/judging';
 
@@ -284,5 +285,253 @@ describe('pullJudgingAssignments', () => {
       trackOrder: ['a', 'b'],
     });
     expect(result).toEqual({ added: [], moved: [] });
+  });
+});
+
+describe('rebalanceJudgingTarget', () => {
+  const trackAProjects = Array.from({ length: 4 }, (_, index) => ({
+    id: `p${index}`,
+    trackId: 'a',
+  }));
+  const judges = [
+    { id: 'j1', trackIds: ['a'] },
+    { id: 'j2', trackIds: ['a'] },
+    { id: 'j3', trackIds: ['a'] },
+  ];
+
+  it('adds least-loaded eligible judges when increasing the target', () => {
+    const initial = [
+      {
+        judgeId: 'j1',
+        submissionId: 'p0',
+        started: true,
+        viewing: false,
+        complete: true,
+      },
+      {
+        judgeId: 'j1',
+        submissionId: 'p1',
+        started: false,
+        viewing: false,
+        complete: false,
+      },
+      {
+        judgeId: 'j2',
+        submissionId: 'p2',
+        started: false,
+        viewing: false,
+        complete: false,
+      },
+      {
+        judgeId: 'j2',
+        submissionId: 'p3',
+        started: false,
+        viewing: false,
+        complete: false,
+      },
+    ];
+    const result = rebalanceTarget({
+      judges,
+      projects: trackAProjects,
+      assignments: initial,
+      judgesPerProject: 2,
+      trackOrder: ['a'],
+    });
+    expect(result.removed).toEqual([]);
+    expect(result.undercovered).toEqual([]);
+    expect(result.overTarget).toEqual([]);
+    expect(result.added).toHaveLength(4);
+    const combined = [...initial, ...result.added];
+    for (const project of trackAProjects) {
+      const assigned = combined.filter(
+        item => item.submissionId === project.id
+      );
+      expect(new Set(assigned.map(item => item.judgeId)).size).toBe(2);
+    }
+    // j3 started at 0 remaining, so j3 picks up the bulk of the new work.
+    expect(
+      result.added.filter(item => item.judgeId === 'j3').length
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reports undercovered projects when fewer eligible judges exist than the target', () => {
+    const result = rebalanceTarget({
+      judges: [
+        { id: 'j1', trackIds: ['a'] },
+        { id: 'j2', trackIds: ['a'] },
+      ],
+      projects: [
+        { id: 'p0', trackId: 'a' },
+        { id: 'p1', trackId: 'b' },
+      ],
+      assignments: [
+        {
+          judgeId: 'j1',
+          submissionId: 'p0',
+          started: false,
+          viewing: false,
+          complete: false,
+        },
+      ],
+      judgesPerProject: 3,
+      trackOrder: ['a', 'b'],
+    });
+    expect(result.added).toEqual([{ judgeId: 'j2', submissionId: 'p0' }]);
+    expect(result.undercovered).toEqual(['p0', 'p1']);
+    expect(result.overTarget).toEqual([]);
+  });
+
+  it('removes unstarted assignments from the busiest judges and back of their queues when decreasing', () => {
+    const queue = orderForJudge(
+      'j1',
+      trackAProjects.map(project => ({ submissionId: project.id }))
+    ).map(item => item.submissionId);
+    const assignments = [
+      // j1 has all 4 projects; j2 has 2 projects (creating excess on those 2).
+      ...queue.map(submissionId => ({
+        judgeId: 'j1',
+        submissionId,
+        started: false,
+        viewing: false,
+        complete: false,
+      })),
+      {
+        judgeId: 'j2',
+        submissionId: queue[0],
+        started: false,
+        viewing: false,
+        complete: false,
+      },
+      {
+        judgeId: 'j2',
+        submissionId: queue[3],
+        started: false,
+        viewing: false,
+        complete: false,
+      },
+    ];
+    const result = rebalanceTarget({
+      judges: [
+        { id: 'j1', trackIds: ['a'] },
+        { id: 'j2', trackIds: ['a'] },
+      ],
+      projects: trackAProjects,
+      assignments,
+      judgesPerProject: 1,
+      trackOrder: ['a'],
+    });
+    // j1 starts busier (4 vs 2), so j1 sheds the deeper over-covered project first (queue[3]),
+    // then j1 still has 3 vs 2 so j1 sheds queue[0] as well, balancing workloads to 2 and 2.
+    expect(result.removed).toEqual([
+      { judgeId: 'j1', submissionId: queue[3] },
+      { judgeId: 'j1', submissionId: queue[0] },
+    ]);
+    expect(result.added).toEqual([]);
+    expect(result.undercovered).toEqual([]);
+    expect(result.overTarget).toEqual([]);
+  });
+
+  it('never removes started, completed, or currently open assignments and reports over-target projects', () => {
+    const result = rebalanceTarget({
+      judges,
+      projects: [
+        { id: 'p0', trackId: 'a' },
+        { id: 'p1', trackId: 'a' },
+      ],
+      assignments: [
+        // p0: j1 started, j2 viewing, j3 unstarted -> only j3 can be removed (leaves 2 > target 1)
+        {
+          judgeId: 'j1',
+          submissionId: 'p0',
+          started: true,
+          viewing: false,
+          complete: false,
+        },
+        {
+          judgeId: 'j2',
+          submissionId: 'p0',
+          started: false,
+          viewing: true,
+          complete: false,
+        },
+        {
+          judgeId: 'j3',
+          submissionId: 'p0',
+          started: false,
+          viewing: false,
+          complete: false,
+        },
+        // p1: j1 completed, j2 completed -> neither can be removed
+        {
+          judgeId: 'j1',
+          submissionId: 'p1',
+          started: true,
+          viewing: false,
+          complete: true,
+        },
+        {
+          judgeId: 'j2',
+          submissionId: 'p1',
+          started: true,
+          viewing: false,
+          complete: true,
+        },
+      ],
+      judgesPerProject: 1,
+      trackOrder: ['a'],
+    });
+    expect(result.removed).toEqual([{ judgeId: 'j3', submissionId: 'p0' }]);
+    expect(result.overTarget).toEqual(['p0', 'p1']);
+    expect(result.undercovered).toEqual([]);
+  });
+
+  it('prioritizes scarce tracks when adding assignments', () => {
+    const result = rebalanceTarget({
+      judges: [
+        { id: 'a1', trackIds: ['a'] },
+        { id: 'a2', trackIds: ['a'] },
+        { id: 'shared', trackIds: ['a', 'b'] },
+        { id: 'b1', trackIds: ['b'] },
+      ],
+      projects: [
+        { id: 'a0', trackId: 'a' },
+        { id: 'b0', trackId: 'b' },
+      ],
+      assignments: [
+        {
+          judgeId: 'a1',
+          submissionId: 'a0',
+          started: false,
+          viewing: false,
+          complete: false,
+        },
+        {
+          judgeId: 'b1',
+          submissionId: 'b0',
+          started: false,
+          viewing: false,
+          complete: false,
+        },
+      ],
+      judgesPerProject: 2,
+      trackOrder: ['a', 'b'],
+    });
+    expect(result.added).toEqual([
+      { judgeId: 'shared', submissionId: 'b0' },
+      { judgeId: 'a2', submissionId: 'a0' },
+    ]);
+    expect(result.undercovered).toEqual([]);
+  });
+
+  it.each([0, -1, 1.5, NaN])('rejects invalid target: %s', target => {
+    expect(() =>
+      rebalanceTarget({
+        judges,
+        projects: trackAProjects,
+        assignments: [],
+        judgesPerProject: target,
+        trackOrder: ['a'],
+      })
+    ).toThrow('positive whole number');
   });
 });

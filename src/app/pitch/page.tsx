@@ -15,7 +15,7 @@ function SignInPrompt() {
     <ManagementPage maxWidth="max-w-4xl">
       <ManagementHeader
         title="Pitch"
-        description="Sign in to see active events where you can add a project."
+        description="Sign in to see active events and open their pitch pages."
       />
       <ManagementEmptyState>
         <div className="flex flex-col items-center gap-4">
@@ -44,6 +44,7 @@ export default async function PitchLandingPage() {
       startTime: { lte: now },
       endTime: { gte: now },
       pitchSessions: { some: { phase: { not: 'FINISHED' } } },
+      AND: [{ OR: [{ judgingEnabled: false }, { judgingPitchEnabled: true }] }],
       ...(hacker.role === 'SITE_ADMIN'
         ? {}
         : {

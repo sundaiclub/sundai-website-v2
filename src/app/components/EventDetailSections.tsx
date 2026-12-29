@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { sanitizeApprovedDetailsJson } from '@/lib/approvedEventDetails';
+import { isEventPitchEnabled } from '@/lib/judging';
 import type {
   AddToCalendarPayload,
   JsonObject,
@@ -498,6 +499,7 @@ export function EventPitchSection({
     event.viewerIsSiteAdmin === true;
   const phase = event.pitchSession?.phase;
 
+  if (!isEventPitchEnabled(event)) return null;
   if (!event.pitchSession || !phase || phase === 'FINISHED') return null;
   if (!isActive || !canAddProject) return null;
 

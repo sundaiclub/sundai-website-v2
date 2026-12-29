@@ -46,9 +46,12 @@ describe('PitchLandingPage', () => {
 
     render(<ThemeProvider>{await PitchLandingPage()}</ThemeProvider>);
 
-    expect(
-      screen.getByRole('button', { name: /boston build night/i })
-    ).toBeVisible();
+    const eventLink = screen.getByRole('link', { name: /boston build night/i });
+    expect(eventLink).toBeVisible();
+    expect(eventLink).toHaveAttribute(
+      'href',
+      '/events/boston/build-night?tab=pitch'
+    );
     expect(prisma.event.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -56,6 +59,9 @@ describe('PitchLandingPage', () => {
           startTime: { lte: expect.any(Date) },
           endTime: { gte: expect.any(Date) },
           pitchSessions: { some: { phase: { not: 'FINISHED' } } },
+          AND: [
+            { OR: [{ judgingEnabled: false }, { judgingPitchEnabled: true }] },
+          ],
           OR: expect.arrayContaining([
             { staff: { some: { hackerId: 'hacker-1' } } },
             {

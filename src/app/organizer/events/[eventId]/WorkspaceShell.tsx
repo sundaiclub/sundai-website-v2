@@ -18,6 +18,7 @@ import {
   useManagementClasses,
 } from '../../../components/ManagementSurface';
 import type {
+  EventWorkspaceEvent,
   EventWorkspaceOverview,
   WorkspaceSection,
 } from '@/types/event-workspace';
@@ -29,7 +30,13 @@ export type EventWorkspacePayload = EventWorkspaceOverview & {
   effectiveRole?: EffectiveWorkspaceRole;
 };
 
-const EventWorkspaceContext = createContext<EventWorkspacePayload | null>(null);
+type EventWorkspaceContextValue = EventWorkspacePayload & {
+  updateEvent?: (patch: Partial<EventWorkspaceEvent>) => void;
+};
+
+const EventWorkspaceContext = createContext<EventWorkspaceContextValue | null>(
+  null
+);
 
 export function useEventWorkspace() {
   const workspace = useContext(EventWorkspaceContext);
@@ -130,10 +137,12 @@ function WorkspaceContent({
   children,
   eventId,
   workspace,
+  updateEvent,
 }: {
   children: ReactNode;
   eventId: string;
   workspace: EventWorkspacePayload;
+  updateEvent: (patch: Partial<EventWorkspaceEvent>) => void;
 }) {
   const pathname = usePathname();
   const classes = useManagementClasses();
@@ -267,7 +276,7 @@ function WorkspaceContent({
           </ul>
         </nav>
       </header>
-      <EventWorkspaceContext.Provider value={workspace}>
+      <EventWorkspaceContext.Provider value={{ ...workspace, updateEvent }}>
         {children}
       </EventWorkspaceContext.Provider>
     </ManagementPage>
@@ -334,8 +343,18 @@ export default function WorkspaceShell({
   if (state === 'permission-lost') return <WorkspacePermissionLost />;
   if (state === 'unavailable' || !workspace) return <WorkspaceUnavailable />;
 
+  const updateEvent = (patch: Partial<EventWorkspaceEvent>) => {
+    setWorkspace(current =>
+      current ? { ...current, event: { ...current.event, ...patch } } : current
+    );
+  };
+
   return (
-    <WorkspaceContent eventId={eventId} workspace={workspace}>
+    <WorkspaceContent
+      eventId={eventId}
+      updateEvent={updateEvent}
+      workspace={workspace}
+    >
       {children}
     </WorkspaceContent>
   );

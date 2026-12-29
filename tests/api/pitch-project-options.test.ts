@@ -73,4 +73,45 @@ describe('GET /api/events/[eventId]/pitch/project-options', () => {
       ],
     });
   });
+
+  it('rejects judged events when pitch is off and allows them when judgingPitchEnabled is true', async () => {
+    prisma.event.findUnique.mockResolvedValueOnce({
+      id: 'event-1',
+      startTime: new Date(Date.now() - 60_000),
+      endTime: new Date(Date.now() + 60_000),
+      judgingEnabled: true,
+      judgingPitchEnabled: false,
+      registrations: [{ id: 'registration-1' }],
+      staff: [],
+      pitchSessions: [{ id: 'pitch-1', phase: 'VOTING' }],
+    });
+
+    const blocked = await GET(
+      new NextRequest(
+        'http://localhost:3000/api/events/event-1/pitch/project-options'
+      ),
+      { params: { eventId: 'event-1' } }
+    );
+    expect(blocked.status).toBe(400);
+
+    prisma.event.findUnique.mockResolvedValueOnce({
+      id: 'event-1',
+      startTime: new Date(Date.now() - 60_000),
+      endTime: new Date(Date.now() + 60_000),
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      registrations: [{ id: 'registration-1' }],
+      staff: [],
+      pitchSessions: [{ id: 'pitch-1', phase: 'VOTING' }],
+    });
+    prisma.project.findMany.mockResolvedValueOnce([]);
+
+    const allowed = await GET(
+      new NextRequest(
+        'http://localhost:3000/api/events/event-1/pitch/project-options'
+      ),
+      { params: { eventId: 'event-1' } }
+    );
+    expect(allowed.status).toBe(200);
+  });
 });

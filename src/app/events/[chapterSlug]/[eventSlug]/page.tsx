@@ -38,6 +38,7 @@ import {
 import { listPublicEventProjects } from '@/lib/publicEventProjects';
 import { getEventIdeasViewer, listEventIdeas } from '@/lib/eventIdeas';
 import { guideEmbedUrl } from '@/lib/eventGuide';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { findViewerJudgedEvent } from '@/lib/judgingAccess';
 import { JUDGE_TOKEN_PARAM } from '@/types/judging';
 import { getPublicEventBySlug } from '@/lib/publicEvents';
@@ -252,7 +253,7 @@ export default async function PublicEventDetailPage(props: EventPageProps) {
       (tab.id !== 'guide' || event.hasGuide) &&
       (tab.id !== 'ticket' || ticket) &&
       (tab.id !== 'judging' || judgedEvent) &&
-      (tab.id !== 'pitch' || !event.judgingEnabled) &&
+      (tab.id !== 'pitch' || isEventPitchEnabled(event)) &&
       (tab.id !== 'projects' || showProjects)
   );
   const requestedTab = Array.isArray(searchParams?.tab)

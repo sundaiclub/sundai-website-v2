@@ -3,6 +3,7 @@ import {
   JUDGING_SCORE_MAX,
   JUDGING_SCORE_MIN,
   type JudgingAnswers,
+  type JudgingAnswersByTrack,
   type JudgingQuestion,
 } from '@/types/judging';
 
@@ -77,6 +78,39 @@ export function composeJudgingDescription(
     .join('\n\n');
 }
 
+/**
+ * Generates the project's long description across one or more selected tracks.
+ * When multiple tracks are selected, each track's answered questions are grouped
+ * under a track heading, followed by the shared Additional info section.
+ */
+export function composeMultiTrackJudgingDescription(
+  tracks: Array<{ id: string; name: string; questions: JudgingQuestion[] }>,
+  answersByTrack: JudgingAnswersByTrack,
+  additionalInfo: string
+): string {
+  const sections: string[] = [];
+  const includeTrackHeading = tracks.length > 1;
+  for (const track of tracks) {
+    const answers = answersByTrack[track.id] ?? {};
+    const answered = track.questions
+      .map(question => ({
+        prompt: question.prompt,
+        answer: (answers[question.id] ?? '').trim(),
+      }))
+      .filter(item => item.answer);
+    if (answered.length === 0) continue;
+    const body = answered
+      .map(({ prompt, answer }) => `### ${prompt}\n\n${answer}`)
+      .join('\n\n');
+    sections.push(includeTrackHeading ? `## ${track.name}\n\n${body}` : body);
+  }
+  const trimmedAdditionalInfo = additionalInfo.trim();
+  if (trimmedAdditionalInfo) {
+    sections.push(`### Additional info\n\n${trimmedAdditionalInfo}`);
+  }
+  return sections.join('\n\n');
+}
+
 export function judgingSubmissionWindow(event: {
   startTime: Date | string;
   endTime: Date | string | null;
@@ -94,6 +128,14 @@ export function isJudgingSubmissionWindowOpen(
 ): boolean {
   const { opensAt, closesAt } = judgingSubmissionWindow(event);
   return opensAt <= now && (!closesAt || now <= closesAt);
+}
+
+/** Pitch is on by default for regular events, and opt-in when judging is enabled. */
+export function isEventPitchEnabled(event: {
+  judgingEnabled?: boolean | null;
+  judgingPitchEnabled?: boolean | null;
+}): boolean {
+  return !event.judgingEnabled || event.judgingPitchEnabled === true;
 }
 
 export const PROJECT_JUDGING_LOCK_MESSAGE =

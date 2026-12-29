@@ -24,6 +24,7 @@ import {
 } from '@/lib/eventDateTime';
 import { defaultVotingEndTime } from '@/lib/eventPitchTiming';
 import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
+import { scheduleLumaEventSync } from '@/lib/lumaEventSync';
 
 const MAX_EVENT_SLUG_ATTEMPTS = 100;
 
@@ -119,6 +120,7 @@ export async function POST(req: Request) {
       applicationsClosedById,
       applicationsCloseReason,
       trackAttendance,
+      sendLocationReminder,
       staff = [],
       mcIds = [],
       audienceCanReorder = true,
@@ -168,6 +170,16 @@ export async function POST(req: Request) {
     if (typeof applicationRequired !== 'boolean') {
       return NextResponse.json(
         { message: 'applicationRequired must be a boolean' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      sendLocationReminder !== undefined &&
+      typeof sendLocationReminder !== 'boolean'
+    ) {
+      return NextResponse.json(
+        { message: 'sendLocationReminder must be a boolean' },
         { status: 400 }
       );
     }
@@ -238,7 +250,10 @@ export async function POST(req: Request) {
       virtualUrl,
       'Virtual URL'
     );
-    const normalizedGuideUrl = normalizeOptionalHttpsUrl(guideUrl, 'Guide URL');
+    const normalizedGuideUrl = normalizeOptionalHttpsUrl(
+      guideUrl,
+      'Sundai Survival Guide URL'
+    );
 
     const baseSlug = slugifyEventValue(slug || title);
     const createEvent = (eventSlug: string) =>
@@ -315,6 +330,9 @@ export async function POST(req: Request) {
           ...(trackAttendance !== undefined && {
             trackAttendance: Boolean(trackAttendance),
           }),
+          ...(sendLocationReminder !== undefined && {
+            sendLocationReminder,
+          }),
           staff: {
             create:
               parsedStaff.length > 0
@@ -375,6 +393,8 @@ export async function POST(req: Request) {
         actorId: user.id,
       });
     }
+
+    scheduleLumaEventSync(event.id);
 
     return NextResponse.json(event);
   } catch (error) {

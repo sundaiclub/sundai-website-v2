@@ -151,3 +151,16 @@ it('shows choice labels when stored values differ', () => {
     'Design'
   );
 });
+
+it('shows checkbox answers as Yes or No', () => {
+  const field = {
+    id: 'startup',
+    label: 'Do you have a startup?',
+    type: 'CHECKBOX' as const,
+    required: false,
+  };
+  expect(applicationAnswerLabel(field, true)).toBe('Yes');
+  expect(applicationAnswerLabel(field, false)).toBe('No');
+  expect(applicationAnswerLabel(field, 'true')).toBe('Yes');
+  expect(applicationAnswerLabel(field, undefined)).toBeNull();
+});

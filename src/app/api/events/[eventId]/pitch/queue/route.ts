@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 import { requireEventPitchAccess } from '@/lib/eventManagementApi';
+import { isEventPitchEnabled } from '@/lib/judging';
 import {
   GITHUB_URL_REQUIRED_MESSAGE,
   meetsGithubUrlRequirement,
@@ -40,12 +41,20 @@ export async function POST(
             startTime: true,
             endTime: true,
             requireGithubUrl: true,
+            judgingEnabled: true,
+            judgingPitchEnabled: true,
           },
         },
       },
     });
     if (!pitchSession || !pitchSession.event)
       return new NextResponse('Pitch session not found', { status: 404 });
+    if (!isEventPitchEnabled(pitchSession.event)) {
+      return NextResponse.json(
+        { message: 'Pitch is not enabled for this event' },
+        { status: 400 }
+      );
+    }
     if (pitchSession.phase === 'FINISHED') {
       return NextResponse.json(
         { message: 'Cannot add projects to a finished event' },

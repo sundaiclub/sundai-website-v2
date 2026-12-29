@@ -205,6 +205,31 @@ describe('/organizer/events/[eventId]/settings', () => {
     mockEventFetch();
   });
 
+  it('loads and saves the Sundai Survival Guide URL', async () => {
+    mockEventFetch({
+      ...eventSettings,
+      guideUrl: 'https://docs.google.com/presentation/d/existing/edit',
+    } as typeof eventSettings);
+    renderSettingsPage();
+    const input = await screen.findByLabelText('Sundai Survival Guide URL');
+    expect(input).toHaveValue(
+      'https://docs.google.com/presentation/d/existing/edit'
+    );
+    fireEvent.change(input, {
+      target: {
+        value: 'https://docs.google.com/presentation/d/updated/edit',
+      },
+    });
+    fireEvent.click(topSaveSettingsButton()!);
+    await waitFor(() =>
+      expect(patchBodyForEvent(eventSettings.id)).toEqual(
+        expect.objectContaining({
+          guideUrl: 'https://docs.google.com/presentation/d/updated/edit',
+        })
+      )
+    );
+  });
+
   it.each([false, true])(
     'loads and changes the GitHub requirement from %s',
     async requireGithubUrl => {
@@ -851,7 +876,14 @@ describe('/organizer/events/[eventId]/settings', () => {
         name: /auto-promote waitlist|waitlist auto-promotion/i,
       })
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Track attendance' }));
+    expect(
+      screen.getByText(
+        'Approved attendees get a check-in QR code. Turning this on sends codes to everyone already approved.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Use QR code check-in' })
+    );
     fireEvent.change(screen.getByLabelText(/public location/i), {
       target: { value: 'Cambridge, MA' },
     });
@@ -987,6 +1019,31 @@ describe('/organizer/events/[eventId]/settings', () => {
     expect(patchBodyForEvent()).not.toHaveProperty('applicationsOpen');
     expect(patchBodyForEvent()).not.toHaveProperty('applicationsCloseReason');
     expect(patchBodyForEvent()).not.toHaveProperty('status');
+  });
+
+  it('loads and toggles the 2-hour location reminder setting', async () => {
+    mockEventFetch({
+      ...eventSettings,
+      sendLocationReminder: true,
+      locationReminderSentAt: '2026-07-12T12:00:00.000Z',
+    } as typeof eventSettings);
+    renderSettingsPage();
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'Send 2-hour location reminder',
+    });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/location reminder sent on/i)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(topSaveSettingsButton()!);
+
+    await waitFor(() =>
+      expect(patchBodyForEvent(eventSettings.id)).toEqual(
+        expect.objectContaining({ sendLocationReminder: false })
+      )
+    );
   });
 
   it('denies event settings controls when the management read is forbidden', async () => {

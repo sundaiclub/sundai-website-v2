@@ -1,6 +1,7 @@
 'use client';
 import { useParams } from 'next/navigation';
 import { formatEventSchedule } from '@/lib/eventDateTime';
+import { isEventPitchEnabled } from '@/lib/judging';
 import {
   ManagementLinkButton,
   ManagementSection,
@@ -11,6 +12,7 @@ import {
   type EventWorkspacePayload,
 } from './WorkspaceShell';
 import EventStaffPanel from './staff/EventStaffPanel';
+import LumaSyncPanel from './LumaSyncPanel';
 
 function words(value: string) {
   return value
@@ -114,6 +116,7 @@ export default function OrganizerEventOverviewPage() {
   const workspace = useEventWorkspace();
 
   const { event, capabilities } = workspace;
+  const pitchEnabled = isEventPitchEnabled(event);
 
   return (
     <div className="space-y-5">
@@ -121,14 +124,16 @@ export default function OrganizerEventOverviewPage() {
         title="Overview"
         actions={
           <div className="flex flex-wrap gap-2">
-            {capabilities.managePitch && event.status !== 'DRAFT' && (
-              <ManagementLinkButton
-                href={`${event.publicUrl}?tab=pitch`}
-                variant="secondary"
-              >
-                Open pitch controller
-              </ManagementLinkButton>
-            )}
+            {capabilities.managePitch &&
+              event.status !== 'DRAFT' &&
+              pitchEnabled && (
+                <ManagementLinkButton
+                  href={`${event.publicUrl}?tab=pitch`}
+                  variant="secondary"
+                >
+                  Open pitch controller
+                </ManagementLinkButton>
+              )}
             {capabilities.editEventSettings && (
               <ManagementLinkButton
                 href={`/organizer/events/${params.eventId}/settings`}
@@ -208,6 +213,11 @@ export default function OrganizerEventOverviewPage() {
         canAdministerStaff={capabilities.administerEvent}
         eventId={params.eventId}
         initialStaff={workspace.staff}
+      />
+
+      <LumaSyncPanel
+        eventId={params.eventId}
+        canSync={capabilities.editEventSettings}
       />
 
       <ManagementSection title="Current activity">

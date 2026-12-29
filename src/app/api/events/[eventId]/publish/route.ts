@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireEventAdministrator } from '@/lib/eventManagementApi';
+import { scheduleLumaEventSync } from '@/lib/lumaEventSync';
 
 export async function POST(
   _request: Request,
@@ -25,6 +26,8 @@ export async function POST(
         },
       },
     });
+
+    scheduleLumaEventSync(event.id);
 
     return NextResponse.json(event);
   } catch (error) {

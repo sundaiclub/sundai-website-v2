@@ -57,7 +57,7 @@ export default function JudgingAssignmentsView({
         }
         description={
           preview?.published
-            ? 'Assignments stay fixed when scoring is closed and reopened.'
+            ? 'Assignments stay fixed when scoring is closed and reopened. Update Judges per project in Setup or edit the judge roster to adjust assignments during scoring.'
             : 'This preview uses saved projects, judges, and settings. It updates as judges are added. After submissions close, open scoring in Setup to publish the final assignments.'
         }
         actions={

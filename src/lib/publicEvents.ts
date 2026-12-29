@@ -137,6 +137,7 @@ type PublicEventsEventRecord = {
   startTime: Date | string;
   endTime?: Date | string | null;
   judgingEnabled?: boolean;
+  judgingPitchEnabled?: boolean;
   projectsHidden?: boolean;
   judgingSubmissionsCloseAt?: Date | string | null;
   publicLocation?: string | null;
@@ -564,6 +565,7 @@ export function redactPublicEventForViewer(
     ),
     description: event.description ?? null,
     judgingEnabled: event.judgingEnabled === true,
+    judgingPitchEnabled: event.judgingPitchEnabled === true,
     projectsHidden: event.projectsHidden === true,
     judgingSubmissionsCloseAt: event.judgingSubmissionsCloseAt ?? null,
     publicProgramLabel: event.publicProgramLabel ?? event.programType ?? null,

@@ -55,16 +55,19 @@ export function groupHistoryRows<T extends HistoryRow>(
     );
     const lead = members[0];
     if (!lead) return [];
+    const audienceDefinition = lead.audienceDefinitionJson as Record<
+      string,
+      unknown
+    > | null;
+    const isAutomated =
+      !lead.sentBy && audienceDefinition?.purpose === 'LOCATION_REMINDER';
     return [
       {
         sendGroupId,
         lead,
         audienceType: lead.audienceType,
-        audienceDefinition: lead.audienceDefinitionJson as Record<
-          string,
-          unknown
-        > | null,
-        sender: lead.sentBy ?? lead.createdBy,
+        audienceDefinition,
+        sender: isAutomated ? null : (lead.sentBy ?? lead.createdBy),
         createdAt: lead.createdAt.toISOString(),
         communications: members.map(row =>
           historyItem(row, stats.get(row.id)!)

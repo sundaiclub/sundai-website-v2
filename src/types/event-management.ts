@@ -36,7 +36,7 @@ export type RegistrationStatus =
   | 'BLOCKED'
   | 'CANCELLED';
 
-export type RegistrationSource = 'INTERNAL' | 'WEBSITE' | 'IMPORT';
+export type RegistrationSource = 'INTERNAL' | 'WEBSITE' | 'IMPORT' | 'LUMA';
 
 export type PublicEventStatus =
   | 'OPEN'
@@ -60,7 +60,6 @@ export type PitchProjectStatus =
   | 'SKIPPED';
 
 export type PitchProjectVoteValue = 'LIKE' | 'DISLIKE';
-
 
 interface EventManagementHackerSummary {
   id: EntityId;
@@ -424,6 +423,8 @@ export type OrganizerEventSettings = {
   approvedCount?: number;
   autoPromoteWaitlist?: boolean;
   trackAttendance?: boolean;
+  sendLocationReminder?: boolean;
+  locationReminderSentAt?: ISODateTimeString | Date | null;
   approvedDetailsJson?: JsonObject | null;
   guideUrl?: string | null;
   applicationQuestionsJson?: JsonValue | null;
@@ -532,6 +533,7 @@ export interface ApplicationControlsState {
 
 export interface PublicEventDetail extends PublicEventCard {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingSubmissionsCloseAt: ISODateTimeString | Date | null;
   description?: string | null;

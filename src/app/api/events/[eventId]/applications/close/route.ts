@@ -4,6 +4,7 @@ import {
   badRequest,
   requireEventAdministrator,
 } from '@/lib/eventManagementApi';
+import { scheduleLumaEventSync } from '@/lib/lumaEventSync';
 
 type CloseApplicationsBody = {
   reason?: unknown;
@@ -73,6 +74,8 @@ export async function POST(
         applicationsCloseReason: reason,
       },
     });
+
+    scheduleLumaEventSync(event.id);
 
     return NextResponse.json(event);
   } catch (error) {
