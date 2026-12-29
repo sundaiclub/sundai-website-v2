@@ -71,6 +71,8 @@ type EventPitchResponse = Omit<
   pitchPhase?: PitchSessionPhase | null;
   hasPitchProjects?: boolean;
   canManagePitch?: boolean;
+  canManageEventSettings?: boolean;
+  canAdminister?: boolean;
   pitchSessions?: Array<
     Pick<
       EventDetail,
@@ -1540,6 +1542,17 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
     () => Boolean(eventPreview?.canManagePitch),
     [eventPreview?.canManagePitch]
   );
+  const canEditEventSettings = useMemo(
+    () =>
+      Boolean(
+        eventPreview?.canManageEventSettings ?? eventPreview?.canManagePitch
+      ),
+    [eventPreview?.canManageEventSettings, eventPreview?.canManagePitch]
+  );
+  const canAdministerEvent = useMemo(
+    () => Boolean(eventPreview?.canAdminister),
+    [eventPreview?.canAdminister]
+  );
 
   const transitionEvent = async (targetPhase: PitchSessionPhase) => {
     if (!event) return;
@@ -1576,34 +1589,40 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
   const openEdit = async () => {
     if (!event) return;
     setEditError('');
-    setEditTitle(event.title);
-    setEditStartTime(formatDateTimeLocalValue(event.startTime, event.timezone));
-    setEditMeetingUrl(event.meetingUrl || '');
-    setEditVotingEndTime(
-      event.votingEndTime
-        ? formatDateTimeLocalValue(event.votingEndTime, event.timezone)
-        : formatDateTimeLocalValue(
-            defaultVotingEndTime(
-              new Date(event.startTime),
-              event.endTime ? new Date(event.endTime) : null
-            ),
-            event.timezone
-          )
-    );
-    setEditMcIds(
-      (event.staff || []).filter(m => m.role === 'MC').map(m => m.hacker.id)
-    );
-    setEditTopProjectCount(event.topProjectCount);
-    setMcSearch('');
-    try {
-      const res = await fetch('/api/hackers');
-      setAllHackers(await res.json());
-    } catch {}
+    if (canEditEventSettings) {
+      setEditTitle(event.title);
+      setEditStartTime(
+        formatDateTimeLocalValue(event.startTime, event.timezone)
+      );
+      setEditMeetingUrl(event.meetingUrl || '');
+      setEditVotingEndTime(
+        event.votingEndTime
+          ? formatDateTimeLocalValue(event.votingEndTime, event.timezone)
+          : formatDateTimeLocalValue(
+              defaultVotingEndTime(
+                new Date(event.startTime),
+                event.endTime ? new Date(event.endTime) : null
+              ),
+              event.timezone
+            )
+      );
+      setEditTopProjectCount(event.topProjectCount);
+    }
+    if (canAdministerEvent) {
+      setEditMcIds(
+        (event.staff || []).filter(m => m.role === 'MC').map(m => m.hacker.id)
+      );
+      setMcSearch('');
+      try {
+        const res = await fetch('/api/hackers');
+        setAllHackers(await res.json());
+      } catch {}
+    }
     setShowEdit(true);
   };
 
   const saveEdit = async () => {
-    if (!event) return;
+    if (!event || !canEditEventSettings) return;
     setSaving(true);
     setEditError('');
     try {
@@ -1616,8 +1635,8 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
           timezone: event.timezone,
           meetingUrl: editMeetingUrl,
           votingEndTime: serializeDateTimeLocalValue(editVotingEndTime),
-          mcIds: editMcIds,
           topProjectCount: editTopProjectCount,
+          ...(canAdministerEvent ? { mcIds: editMcIds } : {}),
         }),
       });
       if (!res.ok) {
@@ -1728,7 +1747,7 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
                   onClick={openEdit}
                   className={`px-4 py-2 rounded-md text-sm ${isDarkMode ? 'bg-gray-700 text-gray-200 hover:bg-gray-600' : 'bg-gray-200 text-gray-800 hover:bg-gray-300'}`}
                 >
-                  Edit Event
+                  {canEditEventSettings ? 'Edit Event' : 'Manage Pitch'}
                 </button>
               )}
             </div>
@@ -1770,7 +1789,9 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
             className={`${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'} rounded-xl w-full max-w-lg p-6 shadow-xl max-h-[90vh] overflow-y-auto`}
           >
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold">Edit Event</h2>
+              <h2 className="text-xl font-semibold">
+                {canEditEventSettings ? 'Edit Event' : 'Manage Pitch'}
+              </h2>
               <button
                 onClick={() => setShowEdit(false)}
                 className="text-sm opacity-70"
@@ -1785,109 +1806,121 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
               </p>
             )}
 
-            <label className="block text-sm font-medium mb-1">Title</label>
-            <input
-              value={editTitle}
-              onChange={e => setEditTitle(e.target.value)}
-              placeholder="Event title"
-              className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-            />
+            {canEditEventSettings && (
+              <>
+                <label className="block text-sm font-medium mb-1">Title</label>
+                <input
+                  value={editTitle}
+                  onChange={e => setEditTitle(e.target.value)}
+                  placeholder="Event title"
+                  className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                />
 
-            <label className="block text-sm font-medium mb-1">Start Time</label>
-            <input
-              type="datetime-local"
-              value={editStartTime}
-              onChange={e => setEditStartTime(e.target.value)}
-              className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-            />
+                <label className="block text-sm font-medium mb-1">
+                  Start Time
+                </label>
+                <input
+                  type="datetime-local"
+                  value={editStartTime}
+                  onChange={e => setEditStartTime(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                />
 
-            <label className="block text-sm font-medium mb-1">
-              Meeting URL
-            </label>
-            <input
-              value={editMeetingUrl}
-              onChange={e => setEditMeetingUrl(e.target.value)}
-              inputMode="url"
-              placeholder="zoom.us/j/..."
-              className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-            />
+                <label className="block text-sm font-medium mb-1">
+                  Meeting URL
+                </label>
+                <input
+                  value={editMeetingUrl}
+                  onChange={e => setEditMeetingUrl(e.target.value)}
+                  inputMode="url"
+                  placeholder="zoom.us/j/..."
+                  className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                />
 
-            <label className="block text-sm font-medium mb-1">
-              Voting End Time
-            </label>
-            <input
-              type="datetime-local"
-              value={editVotingEndTime}
-              onChange={e => setEditVotingEndTime(e.target.value)}
-              className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-            />
+                <label className="block text-sm font-medium mb-1">
+                  Voting End Time
+                </label>
+                <input
+                  type="datetime-local"
+                  value={editVotingEndTime}
+                  onChange={e => setEditVotingEndTime(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-md mb-4 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                />
 
-            <div
-              className={`rounded-lg p-4 mb-4 ${isDarkMode ? 'bg-gray-700/50' : 'bg-gray-50'}`}
-            >
-              <h3 className="text-sm font-semibold mb-3">Pitch Timing</h3>
+                <div
+                  className={`rounded-lg p-4 mb-4 ${isDarkMode ? 'bg-gray-700/50' : 'bg-gray-50'}`}
+                >
+                  <h3 className="text-sm font-semibold mb-3">Pitch Timing</h3>
 
-              <label className="block text-xs font-medium mb-1">
-                Number of Top Projects
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={editTopProjectCount}
-                onChange={e =>
-                  setEditTopProjectCount(
-                    Math.max(0, parseInt(e.target.value) || 0)
-                  )
-                }
-                className={`w-full px-3 py-2 rounded-md mb-3 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-              />
-            </div>
+                  <label className="block text-xs font-medium mb-1">
+                    Number of Top Projects
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editTopProjectCount}
+                    onChange={e =>
+                      setEditTopProjectCount(
+                        Math.max(0, parseInt(e.target.value) || 0)
+                      )
+                    }
+                    className={`w-full px-3 py-2 rounded-md mb-3 ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                  />
+                </div>
 
-            <label className="block text-sm font-medium mb-1">MCs</label>
-            <div className="flex flex-wrap gap-2 mb-2">
-              {editMcIds.map(id => {
-                const h = allHackers.find(h => h.id === id);
-                return (
-                  <span
-                    key={id}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs ${isDarkMode ? 'bg-indigo-800 text-indigo-100' : 'bg-indigo-100 text-indigo-800'}`}
-                  >
-                    {h?.name || id}
-                    <button
-                      onClick={() =>
-                        setEditMcIds(prev => prev.filter(x => x !== id))
-                      }
-                      className="ml-1 hover:opacity-70"
-                    >
-                      &times;
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-            <input
-              value={mcSearch}
-              onChange={e => setMcSearch(e.target.value)}
-              placeholder="Search hackers to add as MC..."
-              className={`w-full px-3 py-2 rounded-md ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
-            />
-            {filteredHackers.length > 0 && (
-              <div
-                className={`mt-1 rounded-md border max-h-40 overflow-y-auto ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}
-              >
-                {filteredHackers.map(h => (
-                  <button
-                    key={h.id}
-                    onClick={() => {
-                      setEditMcIds(prev => [...prev, h.id]);
-                      setMcSearch('');
-                    }}
-                    className={`w-full text-left px-3 py-2 text-sm ${isDarkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
-                  >
-                    {h.name}
-                  </button>
-                ))}
-              </div>
+                {canAdministerEvent && (
+                  <>
+                    <label className="block text-sm font-medium mb-1">
+                      MCs
+                    </label>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {editMcIds.map(id => {
+                        const h = allHackers.find(h => h.id === id);
+                        return (
+                          <span
+                            key={id}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs ${isDarkMode ? 'bg-indigo-800 text-indigo-100' : 'bg-indigo-100 text-indigo-800'}`}
+                          >
+                            {h?.name || id}
+                            <button
+                              onClick={() =>
+                                setEditMcIds(prev => prev.filter(x => x !== id))
+                              }
+                              className="ml-1 hover:opacity-70"
+                            >
+                              &times;
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <input
+                      value={mcSearch}
+                      onChange={e => setMcSearch(e.target.value)}
+                      placeholder="Search hackers to add as MC..."
+                      className={`w-full px-3 py-2 rounded-md ${isDarkMode ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-900'}`}
+                    />
+                    {filteredHackers.length > 0 && (
+                      <div
+                        className={`mt-1 rounded-md border max-h-40 overflow-y-auto ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}
+                      >
+                        {filteredHackers.map(h => (
+                          <button
+                            key={h.id}
+                            onClick={() => {
+                              setEditMcIds(prev => [...prev, h.id]);
+                              setMcSearch('');
+                            }}
+                            className={`w-full text-left px-3 py-2 text-sm ${isDarkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
+                          >
+                            {h.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
             )}
 
             <div className="mt-6">
@@ -1927,15 +1960,17 @@ export default function PitchEventPage({ eventId }: { eventId: string }) {
                 onClick={() => setShowEdit(false)}
                 className={`${isDarkMode ? 'bg-gray-800 text-gray-200' : 'bg-gray-100 text-gray-800'} px-4 py-2 rounded-md`}
               >
-                Cancel
+                {canEditEventSettings ? 'Cancel' : 'Close'}
               </button>
-              <button
-                disabled={saving}
-                onClick={saveEdit}
-                className={`px-4 py-2 rounded-md ${saving ? 'bg-gray-400' : 'bg-indigo-600 hover:bg-indigo-700'} text-white`}
-              >
-                {saving ? 'Saving...' : 'Save'}
-              </button>
+              {canEditEventSettings && (
+                <button
+                  disabled={saving}
+                  onClick={saveEdit}
+                  className={`px-4 py-2 rounded-md ${saving ? 'bg-gray-400' : 'bg-indigo-600 hover:bg-indigo-700'} text-white`}
+                >
+                  {saving ? 'Saving...' : 'Save'}
+                </button>
+              )}
             </div>
           </div>
         </div>

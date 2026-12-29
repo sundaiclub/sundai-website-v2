@@ -590,12 +590,17 @@ describe('/api/events/[eventId]', () => {
     );
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
     await expect(response.json()).resolves.toEqual(
-      expect.objectContaining({ canManagePitch: true })
+      expect.objectContaining({
+        canManagePitch: true,
+        canManageEventSettings: true,
+        canAdminister: true,
+      })
     );
   });
 
-  it('GET keeps the meeting URL in pitch manager refresh responses', async () => {
+  it('GET keeps the meeting URL and exposes MC capabilities in pitch refresh responses', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-mc' });
     prisma.hacker.findUnique.mockResolvedValue({
       id: 'h-mc',
@@ -633,7 +638,45 @@ describe('/api/events/[eventId]', () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(body.meetingUrl).toBe('https://zoom.us/j/1234567890');
+    expect(body.canManagePitch).toBe(true);
+    expect(body.canManageEventSettings).toBe(true);
+    expect(body.canAdminister).toBe(false);
+  });
+
+  it('GET marks a co-MC as pitch manager without event settings or admin access', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-co-mc' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'h-co-mc',
+      role: 'HACKER',
+    });
+    prisma.event.findFirst.mockResolvedValue(
+      buildPublicEvent({ pitchSessions: [{ phase: 'VOTING' }] })
+    );
+    prisma.chapterMembership.findFirst.mockResolvedValue(null);
+    prisma.eventStaff.findFirst.mockResolvedValue({ role: 'CO_MC' });
+    prisma.event.findUnique.mockResolvedValue({
+      staff: [
+        {
+          id: 'staff-co-mc',
+          role: 'CO_MC',
+          hacker: { id: 'h-co-mc', name: 'Event Co-MC' },
+        },
+      ],
+      pitchSessions: [{ id: 'pitch-1', phase: 'VOTING', projects: [] }],
+    });
+
+    const response = await GET_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1') as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.canManagePitch).toBe(true);
+    expect(body.canManageEventSettings).toBe(false);
+    expect(body.canAdminister).toBe(false);
   });
 
   it('GET management event details requires sign-in', async () => {
@@ -922,6 +965,60 @@ describe('/api/events/[eventId]', () => {
       expect(response.status).toBe(400);
       expect(prisma.event.update).not.toHaveBeenCalled();
     });
+  });
+
+  it('allows an assigned MC to save a Zoom meeting URL without administrative fields', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-mc' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'hacker-event-mc',
+      role: 'HACKER',
+    });
+    prisma.event.findUnique.mockResolvedValue({
+      id: 'evt-1',
+      chapterId: 'chapter-boston',
+    });
+    prisma.chapterMembership.findFirst.mockResolvedValue(null);
+    prisma.eventStaff.findFirst.mockResolvedValue({
+      id: 'staff-mc',
+      eventId: 'evt-1',
+      hackerId: 'hacker-event-mc',
+      role: 'MC',
+    });
+    prisma.pitchSession.findFirst.mockResolvedValue({
+      id: 'pitch-1',
+      phase: 'VOTING',
+      topProjectCount: 5,
+    });
+    prisma.event.update.mockResolvedValue({ id: 'evt-1' });
+    prisma.pitchSession.update.mockResolvedValue({ id: 'pitch-1' });
+    prisma.$transaction.mockImplementation(
+      async (ops: Array<Promise<unknown>>) => Promise.all(ops)
+    );
+
+    const response = await PATCH_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: 'Demo Night',
+          startTime: '2026-08-30T14:00',
+          timezone: 'America/New_York',
+          meetingUrl: 'zoom.us/j/123456789',
+          votingEndTime: '2026-08-30T16:00',
+          topProjectCount: 5,
+        }),
+        headers: { 'content-type': 'application/json' },
+      }) as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+
+    expect(response.status).toBe(200);
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          meetingUrl: 'https://zoom.us/j/123456789',
+        }),
+      })
+    );
   });
 
   it('denies an assigned MC administrative fields through the settings endpoint', async () => {

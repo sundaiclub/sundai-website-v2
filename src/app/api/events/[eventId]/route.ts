@@ -14,8 +14,10 @@ import {
 } from '@/lib/applicationTemplates';
 import { sanitizeApprovedDetailsJson } from '@/lib/approvedEventDetails';
 import {
+  canAdministerEventWithContext,
   canDecideRegistrationsWithContext,
   canManageEventPitchWithContext,
+  canManageEventSettingsWithContext,
   canManageChapterSettings,
   canViewApprovedOnlyEventDetailsWithContext,
 } from '@/lib/eventManagementAuth';
@@ -233,6 +235,16 @@ export async function GET(
       chapterMembership,
       staff,
     });
+    const viewerCanManageEventSettings = canManageEventSettingsWithContext({
+      actor: viewer,
+      chapterMembership,
+      staff,
+    });
+    const viewerCanAdminister = canAdministerEventWithContext({
+      actor: viewer,
+      chapterMembership,
+      staff,
+    });
     const publicEvent = redactPublicEventForViewer(event, {
       viewerRegistration,
       viewerCanManageRegistrations,
@@ -247,7 +259,7 @@ export async function GET(
       Boolean(userId && pitchPhase && pitchPhase !== 'VOTING');
 
     if (!viewerCanViewPitch) {
-      return NextResponse.json({
+      return privateJson({
         ...publicEvent,
         ...(event.meetingUrl ? { meetingUrl: event.meetingUrl } : {}),
         canViewPitch: false,
@@ -289,7 +301,7 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({
+    return privateJson({
       ...publicEvent,
       ...(event.meetingUrl ? { meetingUrl: event.meetingUrl } : {}),
       canViewPitch: true,
@@ -298,6 +310,8 @@ export async function GET(
         ? { phase: publicEvent.pitchSession.phase }
         : null,
       canManagePitch: viewerCanManagePitch,
+      canManageEventSettings: viewerCanManageEventSettings,
+      canAdminister: viewerCanAdminister,
       staff: pitchEvent?.staff ?? [],
       pitchSessions: (pitchEvent?.pitchSessions ?? []).map(session => ({
         ...session,
