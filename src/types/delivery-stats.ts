@@ -61,3 +61,45 @@ export type MessagingHealth = {
   };
   sms: { sent: number; failed: number; failureRate: number };
 };
+
+export type SubscriberTrendRange = '30d' | '90d' | 'all';
+
+export type SubscriberTrendPoint = {
+  // Bucket start date in YYYY-MM-DD (UTC).
+  date: string;
+  // Cumulative active subscribers at the end of this bucket.
+  subscribers: number;
+  // New subscribers added during this bucket.
+  added: number;
+  // Confirmed unsubscribes (one-click email + SMS STOP) during this bucket.
+  unsubscribed: number;
+  emailUnsubscribed: number;
+  smsUnsubscribed: number;
+};
+
+export type SubscriberWindowSummary = {
+  added: number;
+  unsubscribed: number;
+  emailUnsubscribed: number;
+  smsUnsubscribed: number;
+  preferenceClicks: number;
+  netChange: number;
+};
+
+export type SubscriberStats = {
+  currentSubscribers: number;
+  emailSubscribers: number;
+  smsSubscribers: number;
+  windowDays: number;
+  window: SubscriberWindowSummary;
+  trend: {
+    range: SubscriberTrendRange;
+    granularity: 'day' | 'week';
+    addedInRange: number;
+    unsubscribedInRange: number;
+    emailUnsubscribedInRange: number;
+    smsUnsubscribedInRange: number;
+    netChangeInRange: number;
+    points: SubscriberTrendPoint[];
+  };
+};
