@@ -373,7 +373,12 @@ describe('PUT /api/projects/[projectId]/judging', () => {
     putProjectJudging(
       createJsonRequest('/api/projects/project-1/judging', {
         method: 'PUT',
-        body: { eventId, trackId: 't1', answers: { q1: 'Yes' } },
+        body: {
+          eventId,
+          trackIds: ['t1', 't2'],
+          answersByTrack: { t1: { q1: 'Yes' }, t2: { q2: 'Also yes' } },
+          additionalInfo: 'Extra',
+        },
       }) as Request,
       createRouteContext({ projectId: 'project-1' })
     );
@@ -415,8 +420,11 @@ describe('PUT /api/projects/[projectId]/judging', () => {
     expect(saveProjectJudgingSubmission).toHaveBeenCalledWith({
       projectId: 'project-1',
       eventId,
-      trackId: 't1',
-      answers: { q1: 'Yes' },
+      trackIds: ['t1', 't2'],
+      trackId: undefined,
+      answersByTrack: { t1: { q1: 'Yes' }, t2: { q2: 'Also yes' } },
+      answers: undefined,
+      additionalInfo: 'Extra',
       actorId: 'hacker-1',
       bypassWindow: false,
     });

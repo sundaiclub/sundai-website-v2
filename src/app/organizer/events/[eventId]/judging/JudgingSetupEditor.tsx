@@ -486,7 +486,8 @@ export default function JudgingSetupEditor({
             <span>
               <span className="font-semibold">Enable judging</span>
               <span className={`block text-sm ${classes.mutedText}`}>
-                Participants choose a track and answer its questions.
+                Participants choose one or more tracks and answer their
+                questions.
               </span>
             </span>
           </label>
@@ -763,7 +764,7 @@ export default function JudgingSetupEditor({
                           description: event.target.value,
                         })
                       }
-                      placeholder="Shown to participants choosing a track (optional)"
+                      placeholder="Shown to participants choosing tracks (optional)"
                       value={track.description}
                     />
                   </label>

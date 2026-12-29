@@ -3,6 +3,7 @@ import {
   loadJudgingResults,
   loadJudgingAssignments,
   loadJudgePanel,
+  loadProjectJudgingOptions,
   upsertEventJudge,
   updateEventJudge,
   saveJudgeReview,
@@ -42,6 +43,7 @@ jest.mock('../../src/lib/prisma', () => {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       upsert: jest.fn(),
+      deleteMany: jest.fn(),
     },
     judgingReview: { upsert: jest.fn(), deleteMany: jest.fn() },
     judgingReviewScore: { deleteMany: jest.fn(), createMany: jest.fn() },
@@ -745,6 +747,50 @@ describe('saveJudgingConfig', () => {
   });
 });
 
+describe('loadProjectJudgingOptions', () => {
+  it('aggregates multiple track submissions in track order with shared additional info', async () => {
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-ai',
+        eventId: 'event-1',
+        name: 'AI',
+        description: 'AI projects',
+        questionsJson: [{ id: 'q1', prompt: 'Model?', required: true }],
+      },
+      {
+        id: 'track-hw',
+        eventId: 'event-1',
+        name: 'Hardware',
+        description: 'Hardware projects',
+        questionsJson: [{ id: 'q1', prompt: 'Board?', required: true }],
+      },
+    ]);
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      {
+        eventId: 'event-1',
+        trackId: 'track-hw',
+        answersJson: { q1: 'ESP32', additionalInfo: 'Runs on battery' },
+      },
+      {
+        eventId: 'event-1',
+        trackId: 'track-ai',
+        answersJson: { q1: 'Gemini', additionalInfo: 'Runs on battery' },
+      },
+    ]);
+
+    const result = await loadProjectJudgingOptions(['event-1'], 'project-1');
+
+    expect(result.get('event-1')?.submission).toEqual({
+      trackIds: ['track-ai', 'track-hw'],
+      answersByTrack: {
+        'track-ai': { q1: 'Gemini' },
+        'track-hw': { q1: 'ESP32' },
+      },
+      additionalInfo: 'Runs on battery',
+    });
+  });
+});
+
 describe('saveProjectJudgingSubmission', () => {
   const now = new Date('2026-10-10T15:00:00.000Z');
   const event = {
@@ -757,18 +803,27 @@ describe('saveProjectJudgingSubmission', () => {
     judgingTracks: [
       {
         id: 'track-ai',
+        name: 'AI',
         questionsJson: [
           { id: 'q1', prompt: 'What did you build?', required: true },
         ],
       },
-      { id: 'track-web', questionsJson: [] },
+      {
+        id: 'track-web',
+        name: 'Web',
+        questionsJson: [
+          { id: 'q1', prompt: 'What stack did you use?', required: true },
+        ],
+      },
+      { id: 'track-open', name: 'Open', questionsJson: [] },
     ],
   };
   const input = {
     projectId: 'project-1',
     eventId: 'event-1',
-    trackId: 'track-ai',
-    answers: { q1: 'A robot', additionalInfo: 'Built in 6h' },
+    trackIds: ['track-ai'],
+    answersByTrack: { 'track-ai': { q1: 'A robot' } },
+    additionalInfo: 'Built in 6h',
     actorId: 'hacker-1',
     bypassWindow: false,
   };
@@ -777,7 +832,7 @@ describe('saveProjectJudgingSubmission', () => {
     jest.useFakeTimers().setSystemTime(now);
     prisma.event.findUnique.mockResolvedValue(event);
     prisma.judgingSubmission.findFirst.mockResolvedValue(null);
-    prisma.judgingSubmission.findUnique.mockResolvedValue(null);
+    prisma.judgingSubmission.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -789,6 +844,13 @@ describe('saveProjectJudgingSubmission', () => {
     });
     expect(prisma.judgingSubmission.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-ai',
+          },
+        },
         create: expect.objectContaining({
           trackId: 'track-ai',
           answersJson: { q1: 'A robot', additionalInfo: 'Built in 6h' },
@@ -801,10 +863,105 @@ describe('saveProjectJudgingSubmission', () => {
     });
   });
 
-  it('requires required answers', async () => {
+  it('supports submitting one project to multiple tracks without question ID collisions', async () => {
     await expect(
-      saveProjectJudgingSubmission({ ...input, answers: { q1: ' ' } })
+      saveProjectJudgingSubmission({
+        projectId: 'project-1',
+        eventId: 'event-1',
+        trackIds: ['track-web', 'track-ai'],
+        answersByTrack: {
+          'track-ai': { q1: 'A vision model' },
+          'track-web': { q1: 'Next.js' },
+        },
+        additionalInfo: 'Built in 6h',
+        actorId: 'hacker-1',
+        bypassWindow: false,
+      })
+    ).resolves.toEqual({
+      description:
+        '## AI\n\n### What did you build?\n\nA vision model\n\n## Web\n\n### What stack did you use?\n\nNext.js\n\n### Additional info\n\nBuilt in 6h',
+    });
+
+    expect(prisma.judgingSubmission.upsert).toHaveBeenCalledTimes(2);
+    expect(prisma.judgingSubmission.upsert).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-ai',
+          },
+        },
+        create: expect.objectContaining({
+          trackId: 'track-ai',
+          answersJson: {
+            q1: 'A vision model',
+            additionalInfo: 'Built in 6h',
+          },
+        }),
+      })
+    );
+    expect(prisma.judgingSubmission.upsert).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          eventId_projectId_trackId: {
+            eventId: 'event-1',
+            projectId: 'project-1',
+            trackId: 'track-web',
+          },
+        },
+        create: expect.objectContaining({
+          trackId: 'track-web',
+          answersJson: { q1: 'Next.js', additionalInfo: 'Built in 6h' },
+        }),
+      })
+    );
+  });
+
+  it('still accepts legacy single-track payloads', async () => {
+    await expect(
+      saveProjectJudgingSubmission({
+        projectId: 'project-1',
+        eventId: 'event-1',
+        trackId: 'track-ai',
+        answers: { q1: 'Legacy robot', additionalInfo: 'Legacy info' },
+        actorId: 'hacker-1',
+        bypassWindow: false,
+      })
+    ).resolves.toEqual({
+      description:
+        '### What did you build?\n\nLegacy robot\n\n### Additional info\n\nLegacy info',
+    });
+  });
+
+  it('requires at least one valid track and required answers for every selected track', async () => {
+    await expect(
+      saveProjectJudgingSubmission({ ...input, trackIds: [] })
+    ).rejects.toThrow('Choose at least one track for this project.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'missing-track'],
+      })
+    ).rejects.toThrow('Choose valid tracks for this project.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        answersByTrack: { 'track-ai': { q1: ' ' } },
+      })
     ).rejects.toThrow('Answer "What did you build?" before saving.');
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'track-web'],
+        answersByTrack: {
+          'track-ai': { q1: 'A robot' },
+          'track-web': { q1: '   ' },
+        },
+      })
+    ).rejects.toThrow('Answer "What stack did you use?" before saving.');
   });
 
   it('rejects submissions after the window unless an organizer bypasses it', async () => {
@@ -817,19 +974,40 @@ describe('saveProjectJudgingSubmission', () => {
     ).resolves.toBeDefined();
   });
 
-  it('allows existing answers to change after judging concludes', async () => {
+  it('allows existing answers to change after judging concludes when tracks stay the same', async () => {
     jest.setSystemTime(new Date('2026-10-11T00:00:00.000Z'));
     prisma.event.findUnique.mockResolvedValue({
       ...event,
       judgingOpen: false,
       judgingAssignmentsPublishedAt: now,
     });
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1',
-      trackId: 'track-ai',
-    });
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
     await expect(saveProjectJudgingSubmission(input)).resolves.toBeDefined();
     expect(prisma.project.update).toHaveBeenCalled();
+  });
+
+  it('blocks adding or removing a track after scoring has started', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      ...event,
+      judgingOpen: false,
+      judgingAssignmentsPublishedAt: now,
+    });
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
+    await expect(
+      saveProjectJudgingSubmission({
+        ...input,
+        trackIds: ['track-ai', 'track-open'],
+        bypassWindow: true,
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'Project assignments are fixed because scoring has started.',
+    });
+    expect(prisma.judgingSubmission.upsert).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(
@@ -853,10 +1031,9 @@ describe('saveProjectJudgingSubmission', () => {
       judgingOpen: true,
       judgingAssignmentsPublishedAt: now,
     });
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1',
-      trackId: 'track-ai',
-    });
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+    ]);
     await expect(saveProjectJudgingSubmission(input)).rejects.toMatchObject({
       status: 409,
     });
@@ -872,14 +1049,18 @@ describe('saveProjectJudgingSubmission', () => {
     );
   });
 
-  it('clears reviews from the old track when the project changes tracks', async () => {
-    prisma.judgingSubmission.findUnique.mockResolvedValue({
-      id: 'submission-1',
-      trackId: 'track-web',
-    });
+  it('removes deselected tracks and clears their reviews while keeping remaining tracks', async () => {
+    prisma.judgingSubmission.findMany.mockResolvedValue([
+      { id: 'submission-1', trackId: 'track-ai' },
+      { id: 'submission-2', trackId: 'track-open' },
+    ]);
     await saveProjectJudgingSubmission(input);
     expect(prisma.judgingReview.deleteMany).toHaveBeenCalledWith({
-      where: { submissionId: 'submission-1' },
+      where: { submissionId: { in: ['submission-2'] } },
     });
+    expect(prisma.judgingSubmission.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['submission-2'] } },
+    });
+    expect(prisma.judgingSubmission.upsert).toHaveBeenCalledTimes(1);
   });
 });

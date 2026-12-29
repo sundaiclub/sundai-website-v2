@@ -50,7 +50,7 @@ function NewProjectForm() {
   const [eventOptions, setEventOptions] = useState<ProjectEventOption[]>([]);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [pitchEventIds, setPitchEventIds] = useState<string[]>([]);
-  const [judgingTrackId, setJudgingTrackId] = useState('');
+  const [judgingTrackIds, setJudgingTrackIds] = useState<string[]>([]);
   const judgingEvent = eventOptions.find(
     event => event.judging && selectedEventIds.includes(event.id)
   );
@@ -120,11 +120,13 @@ function NewProjectForm() {
       return;
     }
 
-    if (
-      judgingEvent &&
-      !judgingEvent.judging?.tracks.some(track => track.id === judgingTrackId)
-    ) {
-      toast.error(`Choose a track for ${judgingEvent.title}`);
+    const validJudgingTrackIds = judgingEvent
+      ? judgingTrackIds.filter(trackId =>
+          judgingEvent.judging?.tracks.some(track => track.id === trackId)
+        )
+      : [];
+    if (judgingEvent && validJudgingTrackIds.length === 0) {
+      toast.error(`Choose at least one track for ${judgingEvent.title}`);
       return;
     }
 
@@ -173,7 +175,9 @@ function NewProjectForm() {
       );
       if (judgingEvent) {
         editParams.set('judgingEventId', judgingEvent.id);
-        editParams.set('judgingTrackId', judgingTrackId);
+        validJudgingTrackIds.forEach(trackId =>
+          editParams.append('judgingTrackId', trackId)
+        );
       }
       if (sourceEventId) editParams.set('sourceEventId', sourceEventId);
       if (returnTo) editParams.set('returnTo', returnTo);
@@ -366,7 +370,7 @@ function NewProjectForm() {
                       <input
                         checked={selectedEventIds.includes(event.id)}
                         onChange={change => {
-                          if (event.judging) setJudgingTrackId('');
+                          if (event.judging) setJudgingTrackIds([]);
                           setSelectedEventIds(current =>
                             selectProjectEvent(
                               current,
@@ -444,8 +448,8 @@ function NewProjectForm() {
           {judgingEvent?.judging && (
             <JudgingTrackSelect
               judging={judgingEvent.judging}
-              trackId={judgingTrackId}
-              onTrackChange={setJudgingTrackId}
+              trackIds={judgingTrackIds}
+              onTracksChange={setJudgingTrackIds}
               isDarkMode={isDarkMode}
             />
           )}

@@ -33,13 +33,16 @@ import MarkdownEditor from '../../../components/MarkdownEditor';
 import JudgingSubmissionFields from '../../../components/JudgingSubmissionFields';
 import GithubRepoStatus from '../../../components/GithubRepoStatus';
 import {
-  composeJudgingDescription,
+  composeMultiTrackJudgingDescription,
   PROJECT_JUDGING_LOCK_MESSAGE,
   limitToOneJudgingEvent,
   missingRequiredJudgingAnswers,
   selectProjectEvent,
 } from '@/lib/judging';
-import type { JudgingAnswers, ProjectJudgingOption } from '@/types/judging';
+import type {
+  JudgingAnswersByTrack,
+  ProjectJudgingOption,
+} from '@/types/judging';
 import {
   getImageUploadError,
   uploadImageFile,
@@ -168,7 +171,8 @@ export default function ProjectEditPage() {
   const contextualEventIds = searchParams.getAll('eventId');
   const contextualEventIdsKey = contextualEventIds.join(',');
   const contextualJudgingEventId = searchParams.get('judgingEventId');
-  const contextualJudgingTrackId = searchParams.get('judgingTrackId');
+  const contextualJudgingTrackIds = searchParams.getAll('judgingTrackId');
+  const contextualJudgingTrackIdsKey = contextualJudgingTrackIds.join(',');
   const sourceEventId = searchParams.get('sourceEventId');
   const requestedReturnTo = searchParams.get('returnTo');
   const returnTo =
@@ -196,8 +200,10 @@ export default function ProjectEditPage() {
   const [editableGithubUrl, setEditableGithubUrl] = useState('');
   const [editableDemoUrl, setEditableDemoUrl] = useState('');
   const [editableBlogUrl, setEditableBlogUrl] = useState('');
-  const [judgingTrackId, setJudgingTrackId] = useState('');
-  const [judgingAnswers, setJudgingAnswers] = useState<JudgingAnswers>({});
+  const [judgingTrackIds, setJudgingTrackIds] = useState<string[]>([]);
+  const [judgingAnswersByTrack, setJudgingAnswersByTrack] =
+    useState<JudgingAnswersByTrack>({});
+  const [judgingAdditionalInfo, setJudgingAdditionalInfo] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -342,19 +348,27 @@ export default function ProjectEditPage() {
           event => selectedIds.includes(event.id) && event.judging?.submission
         )?.judging?.submission;
         if (submission) {
-          setJudgingTrackId(submission.trackId);
-          setJudgingAnswers(submission.answers);
+          setJudgingTrackIds(submission.trackIds);
+          setJudgingAnswersByTrack(submission.answersByTrack);
+          setJudgingAdditionalInfo(submission.additionalInfo);
         } else {
-          const contextualTrack = events
-            .find(
-              event =>
-                event.id === contextualJudgingEventId &&
-                selectedIds.includes(event.id)
-            )
-            ?.judging?.tracks.find(
-              track => track.id === contextualJudgingTrackId
-            );
-          setJudgingTrackId(contextualTrack?.id ?? '');
+          const requestedTracks = new Set(
+            contextualJudgingTrackIdsKey
+              ? contextualJudgingTrackIdsKey.split(',')
+              : []
+          );
+          const contextualTracks =
+            events
+              .find(
+                event =>
+                  event.id === contextualJudgingEventId &&
+                  selectedIds.includes(event.id)
+              )
+              ?.judging?.tracks.filter(track => requestedTracks.has(track.id))
+              .map(track => track.id) ?? [];
+          setJudgingTrackIds(contextualTracks);
+          setJudgingAnswersByTrack({});
+          setJudgingAdditionalInfo('');
         }
       })
       .catch(error => {
@@ -364,7 +378,7 @@ export default function ProjectEditPage() {
   }, [
     contextualEventIdsKey,
     contextualJudgingEventId,
-    contextualJudgingTrackId,
+    contextualJudgingTrackIdsKey,
     params?.projectId,
   ]);
 
@@ -374,8 +388,9 @@ export default function ProjectEditPage() {
     );
     const judging = eventOptions.find(event => event.id === eventId)?.judging;
     if (selected && judging) {
-      setJudgingTrackId(judging.submission?.trackId ?? '');
-      setJudgingAnswers(judging.submission?.answers ?? {});
+      setJudgingTrackIds(judging.submission?.trackIds ?? []);
+      setJudgingAnswersByTrack(judging.submission?.answersByTrack ?? {});
+      setJudgingAdditionalInfo(judging.submission?.additionalInfo ?? '');
     }
   };
 
@@ -385,39 +400,51 @@ export default function ProjectEditPage() {
   const selectedPitchEventIds = pitchEventIds.filter(eventId =>
     selectedEventIds.includes(eventId)
   );
-  const judgingQuestions =
-    judgingEvent?.judging?.tracks.find(track => track.id === judgingTrackId)
-      ?.questions ?? [];
+  const selectedJudgingTracks =
+    judgingEvent?.judging?.tracks.filter(track =>
+      judgingTrackIds.includes(track.id)
+    ) ?? [];
 
   /** Validates judging answers and returns the description to save, or null to abort. */
   const descriptionForSave = (): string | null => {
     if (!judgingEvent) return editableDescription;
-    if (
-      !judgingEvent.judging?.tracks.some(track => track.id === judgingTrackId)
-    ) {
-      toast.error(`Choose a track for ${judgingEvent.title}`);
+    if (selectedJudgingTracks.length === 0) {
+      toast.error(`Choose at least one track for ${judgingEvent.title}`);
       return null;
     }
-    const missing = missingRequiredJudgingAnswers(
-      judgingQuestions,
-      judgingAnswers
+    for (const track of selectedJudgingTracks) {
+      const missing = missingRequiredJudgingAnswers(
+        track.questions,
+        judgingAnswersByTrack[track.id] ?? {}
+      );
+      if (missing.length > 0) {
+        toast.error(`Answer "${missing[0].prompt}"`);
+        return null;
+      }
+    }
+    return composeMultiTrackJudgingDescription(
+      selectedJudgingTracks,
+      judgingAnswersByTrack,
+      judgingAdditionalInfo
     );
-    if (missing.length > 0) {
-      toast.error(`Answer "${missing[0].prompt}"`);
-      return null;
-    }
-    return composeJudgingDescription(judgingQuestions, judgingAnswers);
   };
 
   const saveJudgingSubmission = async () => {
     if (!judgingEvent) return;
+    const answersByTrack = Object.fromEntries(
+      selectedJudgingTracks.map(track => [
+        track.id,
+        judgingAnswersByTrack[track.id] ?? {},
+      ])
+    );
     const response = await fetch(`/api/projects/${params?.projectId}/judging`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         eventId: judgingEvent.id,
-        trackId: judgingTrackId,
-        answers: judgingAnswers,
+        trackIds: selectedJudgingTracks.map(track => track.id),
+        answersByTrack,
+        additionalInfo: judgingAdditionalInfo,
       }),
     });
     if (!response.ok) {
@@ -1415,12 +1442,20 @@ export default function ProjectEditPage() {
             <JudgingSubmissionFields
               eventTitle={judgingEvent.title}
               judging={judgingEvent.judging}
-              trackId={judgingTrackId}
-              answers={judgingAnswers}
-              onTrackChange={setJudgingTrackId}
-              onAnswerChange={(key, value) =>
-                setJudgingAnswers(current => ({ ...current, [key]: value }))
+              trackIds={judgingTrackIds}
+              answersByTrack={judgingAnswersByTrack}
+              additionalInfo={judgingAdditionalInfo}
+              onTracksChange={setJudgingTrackIds}
+              onAnswerChange={(trackId, questionId, value) =>
+                setJudgingAnswersByTrack(current => ({
+                  ...current,
+                  [trackId]: {
+                    ...(current[trackId] ?? {}),
+                    [questionId]: value,
+                  },
+                }))
               }
+              onAdditionalInfoChange={setJudgingAdditionalInfo}
               isDarkMode={isDarkMode}
             />
           ) : (

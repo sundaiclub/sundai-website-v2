@@ -17,6 +17,9 @@ export interface JudgingQuestion {
 /** Answers keyed by question id, plus the always-present additional info. */
 export type JudgingAnswers = Record<string, string>;
 
+/** Per-track answers keyed by track id. */
+export type JudgingAnswersByTrack = Record<EntityId, JudgingAnswers>;
+
 export interface JudgingCriterionConfig {
   id: EntityId;
   trackId: EntityId | null;
@@ -112,7 +115,11 @@ export interface ProjectJudgingOption {
     description: string | null;
     questions: JudgingQuestion[];
   }>;
-  submission: { trackId: EntityId; answers: JudgingAnswers } | null;
+  submission: {
+    trackIds: EntityId[];
+    answersByTrack: JudgingAnswersByTrack;
+    additionalInfo: string;
+  } | null;
 }
 
 export interface JudgeProjectView {

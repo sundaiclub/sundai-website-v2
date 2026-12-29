@@ -306,7 +306,7 @@ describe('NewProject', () => {
     expect(createCall[1].body.getAll('pitchEventIds[]')).toEqual(['event-1']);
   });
 
-  it('requires a track before creating a judged project and carries it to the editor', async () => {
+  it('requires at least one track and carries multiple selected tracks to the editor', async () => {
     (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL) =>
       Promise.resolve({
         ok: true,
@@ -326,6 +326,12 @@ describe('NewProject', () => {
                           id: 'track-1',
                           name: 'AI',
                           description: 'Build with AI',
+                          questions: [],
+                        },
+                        {
+                          id: 'track-hw',
+                          name: 'Hardware',
+                          description: 'Build physical things',
                           questions: [],
                         },
                       ],
@@ -357,31 +363,34 @@ describe('NewProject', () => {
     fireEvent.click(
       await screen.findByRole('checkbox', { name: /^judged event/i })
     );
-    const track = screen.getByRole('combobox', { name: 'Track *' });
-    expect(track).toBeRequired();
+    expect(screen.getByText('Build with AI')).toBeInTheDocument();
+    expect(screen.getByText('Build physical things')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
     expect(mockToast.error).toHaveBeenCalledWith(
-      'Choose a track for Judged Event'
+      'Choose at least one track for Judged Event'
     );
     expect(global.fetch).not.toHaveBeenCalledWith(
       '/api/projects',
       expect.anything()
     );
 
-    fireEvent.change(track, { target: { value: 'track-1' } });
-    expect(screen.getByText('Build with AI')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^AI/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Hardware/i }));
+    expect(screen.getByRole('checkbox', { name: /^AI/i })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Hardware/i })).toBeChecked();
+
     fireEvent.click(
       screen.getByRole('checkbox', { name: /other judged event/i })
     );
-    expect(screen.getByRole('combobox', { name: 'Track *' })).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: /^Tools/i })).not.toBeChecked();
+
     fireEvent.click(screen.getByRole('checkbox', { name: /^judged event/i }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Track *' }), {
-      target: { value: 'track-1' },
-    });
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Hardware/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^AI/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
     await waitFor(() =>
       expect(defaultRouter.push).toHaveBeenCalledWith(
-        '/projects/new-project-id/edit?eventId=event-1&judgingEventId=event-1&judgingTrackId=track-1'
+        '/projects/new-project-id/edit?eventId=event-1&judgingEventId=event-1&judgingTrackId=track-1&judgingTrackId=track-hw'
       )
     );
   });

@@ -1273,7 +1273,8 @@ model JudgingSubmission {
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
-  @@unique([eventId, projectId])
+  @@unique([eventId, projectId, trackId])
+  @@index([eventId, projectId])
   @@index([trackId])
 }
 

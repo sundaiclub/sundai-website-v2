@@ -646,8 +646,9 @@ describe('ProjectEdit', () => {
                 { id: 'track-1', name: 'AI', questions: [], description: null },
               ],
               submission: {
-                trackId: 'track-1',
-                answers: { additionalInfo: 'Saved details' },
+                trackIds: ['track-1'],
+                answersByTrack: { 'track-1': {} },
+                additionalInfo: 'Saved details',
               },
             }
           : null,
@@ -706,9 +707,7 @@ describe('ProjectEdit', () => {
         await screen.findByRole('checkbox', { name: /Draft Event/ })
       ).toBeChecked();
       if (judged)
-        expect(screen.getByRole('combobox', { name: 'Track *' })).toHaveValue(
-          'track-1'
-        );
+        expect(screen.getByRole('checkbox', { name: /^AI$/i })).toBeChecked();
       fireEvent.click(screen.getAllByRole('button', { name: 'Publish' })[0]);
       await waitFor(() =>
         expect(mockPush).toHaveBeenCalledWith('/projects/test-project-id')
@@ -946,10 +945,10 @@ describe('ProjectEdit', () => {
     });
   });
 
-  it('carries the initial track to the editor, allows changes, and blocks saving or publishing after clearing it', async () => {
+  it('carries multiple initial tracks to the editor, saves multi-track answers, and blocks saving or publishing when none are selected', async () => {
     mockSearchParams.mockReturnValue(
       new URLSearchParams(
-        'eventId=event-1&judgingEventId=event-1&judgingTrackId=track-1'
+        'eventId=event-1&judgingEventId=event-1&judgingTrackId=track-1&judgingTrackId=track-2'
       )
     );
     (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL) =>
@@ -971,14 +970,26 @@ describe('ProjectEdit', () => {
                         {
                           id: 'track-1',
                           name: 'AI',
-                          description: null,
-                          questions: [],
+                          description: 'AI description',
+                          questions: [
+                            {
+                              id: 'q1',
+                              prompt: 'How did you use AI?',
+                              required: true,
+                            },
+                          ],
                         },
                         {
                           id: 'track-2',
                           name: 'Tools',
-                          description: null,
-                          questions: [],
+                          description: 'Tools description',
+                          questions: [
+                            {
+                              id: 'q1',
+                              prompt: 'Who is this tool for?',
+                              required: true,
+                            },
+                          ],
                         },
                       ],
                     },
@@ -992,18 +1003,54 @@ describe('ProjectEdit', () => {
         <ProjectEdit />
       </ThemeProvider>
     );
-    const track = await screen.findByRole('combobox', { name: 'Track *' });
-    expect(track).toHaveValue('track-1');
-    expect(track).toBeRequired();
-    fireEvent.change(track, { target: { value: 'track-2' } });
-    expect(track).toHaveValue('track-2');
-    fireEvent.change(track, { target: { value: '' } });
+    const aiTrack = await screen.findByRole('checkbox', { name: /^AI/i });
+    const toolsTrack = screen.getByRole('checkbox', { name: /^Tools/i });
+    expect(aiTrack).toBeChecked();
+    expect(toolsTrack).toBeChecked();
+    expect(screen.getByText('AI questions')).toBeInTheDocument();
+    expect(screen.getByText('Tools questions')).toBeInTheDocument();
+
+    fireEvent.click(aiTrack);
+    fireEvent.click(toolsTrack);
     fireEvent.click(screen.getAllByRole('button', { name: 'Save Draft' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Publish' })[0]);
     expect(
       (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method)
     ).toEqual([]);
     expect(mockPush).not.toHaveBeenCalled();
+
+    fireEvent.click(aiTrack);
+    fireEvent.click(toolsTrack);
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'AI: How did you use AI?' }),
+      { target: { value: 'Fine-tuned model' } }
+    );
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Tools: Who is this tool for?' }),
+      { target: { value: 'Developers' } }
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional info' }), {
+      target: { value: 'Open source' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save Draft' })[0]);
+
+    await waitFor(() => {
+      const judgingCall = (global.fetch as jest.Mock).mock.calls.find(
+        ([url, init]) =>
+          url === '/api/projects/test-project-id/judging' &&
+          init?.method === 'PUT'
+      );
+      expect(judgingCall).toBeDefined();
+      expect(JSON.parse(judgingCall[1].body)).toEqual({
+        eventId: 'event-1',
+        trackIds: ['track-1', 'track-2'],
+        answersByTrack: {
+          'track-1': { q1: 'Fine-tuned model' },
+          'track-2': { q1: 'Developers' },
+        },
+        additionalInfo: 'Open source',
+      });
+    });
   });
 
   it('should handle missing optional fields gracefully', async () => {
