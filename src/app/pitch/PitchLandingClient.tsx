@@ -1,13 +1,12 @@
 'use client';
 
 import EventSummaryCard from '@/app/components/EventSummaryCard';
-import { useState } from 'react';
-import { AddProjectDialog } from '@/app/components/AddProjectDialog';
 import {
   ManagementEmptyState,
   ManagementHeader,
   ManagementPage,
 } from '@/app/components/ManagementSurface';
+import { eventTabPath } from '@/lib/eventPicker';
 
 export type PitchLandingEvent = {
   id: string;
@@ -23,15 +22,11 @@ export default function PitchLandingClient({
 }: {
   events: PitchLandingEvent[];
 }) {
-  const [selectedEvent, setSelectedEvent] = useState<PitchLandingEvent | null>(
-    null
-  );
-
   return (
     <ManagementPage maxWidth="max-w-4xl">
       <ManagementHeader
         title="Pitch"
-        description="Choose an active event and add one of your projects to its pitch queue."
+        description="Choose an active event to open its pitch page."
       />
 
       {events.length === 0 ? (
@@ -45,21 +40,10 @@ export default function PitchLandingClient({
               key={event.id}
               event={event}
               eyebrow={event.chapterName}
-              onClick={() => setSelectedEvent(event)}
+              href={eventTabPath(event, 'pitch')}
             />
           ))}
         </div>
-      )}
-
-      {selectedEvent && (
-        <AddProjectDialog
-          eventId={selectedEvent.id}
-          eventTitle={selectedEvent.title}
-          onClose={() => setSelectedEvent(null)}
-          open
-          redirectTo={`/events/${encodeURIComponent(selectedEvent.chapterSlug)}/${encodeURIComponent(selectedEvent.slug)}?tab=pitch`}
-          returnTo={`/events/${encodeURIComponent(selectedEvent.chapterSlug)}/${encodeURIComponent(selectedEvent.slug)}?tab=pitch`}
-        />
       )}
     </ManagementPage>
   );

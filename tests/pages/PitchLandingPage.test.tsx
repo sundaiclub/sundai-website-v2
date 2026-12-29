@@ -46,9 +46,12 @@ describe('PitchLandingPage', () => {
 
     render(<ThemeProvider>{await PitchLandingPage()}</ThemeProvider>);
 
-    expect(
-      screen.getByRole('button', { name: /boston build night/i })
-    ).toBeVisible();
+    const eventLink = screen.getByRole('link', { name: /boston build night/i });
+    expect(eventLink).toBeVisible();
+    expect(eventLink).toHaveAttribute(
+      'href',
+      '/events/boston/build-night?tab=pitch'
+    );
     expect(prisma.event.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

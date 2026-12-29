@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import PitchLandingClient from '@/app/pitch/PitchLandingClient';
 import { ThemeProvider } from '@/app/contexts/ThemeContext';
 
 describe('PitchLandingClient', () => {
-  it('shows minimal event cards and opens the shared project chooser', () => {
+  it('links minimal event cards directly to the event pitch page', () => {
     render(
       <ThemeProvider>
         <PitchLandingClient
@@ -21,17 +21,10 @@ describe('PitchLandingClient', () => {
       </ThemeProvider>
     );
 
-    fireEvent.click(
-      screen.getByRole('button', { name: /boston build night/i })
-    );
-
-    expect(screen.getByRole('dialog')).toHaveTextContent('Add a project');
-    expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute(
-      'href',
-      expect.stringContaining(
-        'returnTo=%2Fevents%2Fboston%2Fbuild-night%3Ftab%3Dpitch'
-      )
-    );
+    expect(
+      screen.getByRole('link', { name: /boston build night/i })
+    ).toHaveAttribute('href', '/events/boston/build-night?tab=pitch');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Boston Build Night event' })
     ).toHaveAttribute(
