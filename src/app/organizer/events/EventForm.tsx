@@ -1525,7 +1525,7 @@ export function OrganizerEventForm({ eventId }: { eventId?: string }) {
                 </span>
                 <span className={`text-xs ${classes.mutedText}`}>
                   Approved attendees get a check-in QR code. Turning this on
-                  later sends codes to everyone already approved.
+                  sends codes to everyone already approved.
                 </span>
               </span>
             </label>

@@ -876,6 +876,11 @@ describe('/organizer/events/[eventId]/settings', () => {
         name: /auto-promote waitlist|waitlist auto-promotion/i,
       })
     );
+    expect(
+      screen.getByText(
+        'Approved attendees get a check-in QR code. Turning this on sends codes to everyone already approved.'
+      )
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'Use QR code check-in' })
     );
