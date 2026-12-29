@@ -485,6 +485,65 @@ describe('/api/events/[eventId]', () => {
     expect(prisma.event.findUnique).not.toHaveBeenCalled();
   });
 
+  it('GET hides pitch sessions for judged events unless judgingPitchEnabled is true', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-approved' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'h-approved',
+      role: 'HACKER',
+    });
+    prisma.event.findFirst.mockResolvedValue(
+      buildPublicEvent({
+        judgingEnabled: true,
+        judgingPitchEnabled: false,
+        pitchSessions: [{ phase: 'PITCHING', _count: { projects: 1 } }],
+      })
+    );
+    prisma.eventRegistration.findFirst.mockResolvedValue({
+      id: 'registration-approved',
+      eventId: 'evt-1',
+      hackerId: 'h-approved',
+      status: 'APPROVED',
+      submittedAt: new Date('2026-06-01T12:00:00.000Z'),
+      cancelledAt: null,
+    });
+    prisma.eventStaff.findFirst.mockResolvedValue(null);
+
+    const hiddenResponse = await GET_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1') as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+    const hiddenBody = await hiddenResponse.json();
+
+    expect(hiddenResponse.status).toBe(200);
+    expect(hiddenBody.canViewPitch).toBe(false);
+    expect(hiddenBody).not.toHaveProperty('pitchSessions');
+    expect(prisma.event.findUnique).not.toHaveBeenCalled();
+
+    prisma.event.findFirst.mockResolvedValue(
+      buildPublicEvent({
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+        pitchSessions: [{ phase: 'PITCHING', _count: { projects: 1 } }],
+      })
+    );
+    prisma.event.findUnique.mockResolvedValue({
+      staff: [],
+      pitchSessions: [{ id: 'pitch-1', phase: 'PITCHING', projects: [] }],
+    });
+
+    const visibleResponse = await GET_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1') as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+    const visibleBody = await visibleResponse.json();
+
+    expect(visibleResponse.status).toBe(200);
+    expect(visibleBody.canViewPitch).toBe(true);
+    expect(visibleBody.pitchSessions).toEqual([
+      expect.objectContaining({ id: 'pitch-1', phase: 'PITCHING' }),
+    ]);
+  });
+
   it('GET exposes the usual pitch UI once pitching starts to signed-in viewers', async () => {
     mockAuth.mockReturnValue({ userId: 'clerk-viewer' });
     prisma.hacker.findUnique.mockResolvedValue({

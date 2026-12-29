@@ -59,6 +59,9 @@ describe('PitchLandingPage', () => {
           startTime: { lte: expect.any(Date) },
           endTime: { gte: expect.any(Date) },
           pitchSessions: { some: { phase: { not: 'FINISHED' } } },
+          AND: [
+            { OR: [{ judgingEnabled: false }, { judgingPitchEnabled: true }] },
+          ],
           OR: expect.arrayContaining([
             { staff: { some: { hackerId: 'hacker-1' } } },
             {

@@ -96,6 +96,14 @@ export function isJudgingSubmissionWindowOpen(
   return opensAt <= now && (!closesAt || now <= closesAt);
 }
 
+/** Pitch is on by default for regular events, and opt-in when judging is enabled. */
+export function isEventPitchEnabled(event: {
+  judgingEnabled?: boolean | null;
+  judgingPitchEnabled?: boolean | null;
+}): boolean {
+  return !event.judgingEnabled || event.judgingPitchEnabled === true;
+}
+
 export const PROJECT_JUDGING_LOCK_MESSAGE =
   'This project is locked for judging. You can edit it after judging ends.';
 

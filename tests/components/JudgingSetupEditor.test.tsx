@@ -9,6 +9,7 @@ jest.mock('@/app/contexts/ThemeContext', () => ({
 
 const config: EventJudgingConfig = {
   judgingEnabled: false,
+  judgingPitchEnabled: false,
   projectsHidden: false,
   judgingOpen: false,
   judgesPerProject: 3,
@@ -46,10 +47,71 @@ it('selects project hiding when judging is enabled, and saves an explicit public
   const request = (global.fetch as jest.Mock).mock.calls[0][1];
   expect(JSON.parse(request.body)).toMatchObject({
     judgingEnabled: true,
+    judgingPitchEnabled: false,
     projectsHidden: false,
     judgesPerProject: 3,
   });
   expect(hide).not.toBeChecked();
+});
+
+it('defaults pitch to off when judging is enabled and lets organizers opt in', async () => {
+  const onSaved = jest.fn();
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      ...config,
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+    }),
+  });
+  render(
+    <JudgingSetupEditor eventId="event-1" config={config} onSaved={onSaved} />
+  );
+
+  const pitch = screen.getByRole('checkbox', { name: /Enable pitch/ });
+  expect(pitch).toBeDisabled();
+  expect(pitch).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Enable judging/ }));
+  expect(pitch).toBeEnabled();
+  expect(pitch).not.toBeChecked();
+
+  fireEvent.click(pitch);
+  expect(pitch).toBeChecked();
+
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Save judging setup' })[0]
+  );
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const request = (global.fetch as jest.Mock).mock.calls[0][1];
+  expect(JSON.parse(request.body)).toMatchObject({
+    judgingEnabled: true,
+    judgingPitchEnabled: true,
+  });
+});
+
+it('disables and clears the judging pitch toggle when judging is turned off', () => {
+  render(
+    <JudgingSetupEditor
+      eventId="event-1"
+      config={{
+        ...config,
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+      }}
+      onSaved={jest.fn()}
+    />
+  );
+
+  const pitch = screen.getByRole('checkbox', { name: /Enable pitch/ });
+  expect(pitch).toBeEnabled();
+  expect(pitch).toBeChecked();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Enable judging/ }));
+  expect(pitch).toBeDisabled();
+  expect(pitch).not.toBeChecked();
 });
 
 it('locks tracks and criteria after publication while allowing judges per project and scoring to change', async () => {
@@ -86,6 +148,7 @@ it('locks tracks and criteria after publication while allowing judges per projec
   expect(judgesPerProject).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Add track' })).toBeDisabled();
   expect(screen.getByRole('checkbox', { name: /Open scoring/ })).toBeEnabled();
+  expect(screen.getByRole('checkbox', { name: /Enable pitch/ })).toBeEnabled();
 
   fireEvent.change(judgesPerProject, { target: { value: '2' } });
   fireEvent.click(

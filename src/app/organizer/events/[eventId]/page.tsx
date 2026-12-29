@@ -1,6 +1,7 @@
 'use client';
 import { useParams } from 'next/navigation';
 import { formatEventSchedule } from '@/lib/eventDateTime';
+import { isEventPitchEnabled } from '@/lib/judging';
 import {
   ManagementLinkButton,
   ManagementSection,
@@ -115,6 +116,7 @@ export default function OrganizerEventOverviewPage() {
   const workspace = useEventWorkspace();
 
   const { event, capabilities } = workspace;
+  const pitchEnabled = isEventPitchEnabled(event);
 
   return (
     <div className="space-y-5">
@@ -122,14 +124,16 @@ export default function OrganizerEventOverviewPage() {
         title="Overview"
         actions={
           <div className="flex flex-wrap gap-2">
-            {capabilities.managePitch && event.status !== 'DRAFT' && (
-              <ManagementLinkButton
-                href={`${event.publicUrl}?tab=pitch`}
-                variant="secondary"
-              >
-                Open pitch controller
-              </ManagementLinkButton>
-            )}
+            {capabilities.managePitch &&
+              event.status !== 'DRAFT' &&
+              pitchEnabled && (
+                <ManagementLinkButton
+                  href={`${event.publicUrl}?tab=pitch`}
+                  variant="secondary"
+                >
+                  Open pitch controller
+                </ManagementLinkButton>
+              )}
             {capabilities.editEventSettings && (
               <ManagementLinkButton
                 href={`/organizer/events/${params.eventId}/settings`}

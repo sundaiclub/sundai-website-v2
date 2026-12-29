@@ -1,0 +1,1 @@
+ALTER TABLE "Event" ADD COLUMN "judgingPitchEnabled" BOOLEAN NOT NULL DEFAULT false;

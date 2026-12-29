@@ -368,6 +368,151 @@ describe('saveJudgingConfig', () => {
     expect(prisma.event.update).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'saves the judging pitch choice when judging is enabled: %s',
+    async judgingPitchEnabled => {
+      prisma.event.findUnique.mockResolvedValue({
+        timezone: 'America/New_York',
+        judgingEnabled: true,
+        judgingPitchEnabled: !judgingPitchEnabled,
+        projectsHidden: true,
+      });
+      prisma.judgingTrack.findMany.mockResolvedValue([]);
+      prisma.judgingTrack.create.mockResolvedValue({ id: 'track-new' });
+      await saveJudgingConfig('event-1', {
+        judgingEnabled: true,
+        judgingPitchEnabled,
+        projectsHidden: true,
+        judgingOpen: false,
+        judgesPerProject: 3,
+        judgingSubmissionsOpenAt: null,
+        judgingSubmissionsCloseAt: null,
+        criteria: [],
+        tracks: [
+          { name: 'General', description: null, questions: [], criteria: [] },
+        ],
+      });
+      expect(prisma.event.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ judgingPitchEnabled }),
+        })
+      );
+    }
+  );
+
+  it('defaults judging pitch to off when enabling judging without a pitch choice', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: false,
+      judgingPitchEnabled: false,
+      projectsHidden: false,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([]);
+    prisma.judgingTrack.create.mockResolvedValue({ id: 'track-new' });
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingOpen: false,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        { name: 'General', description: null, questions: [], criteria: [] },
+      ],
+    } as Parameters<typeof saveJudgingConfig>[1]);
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ judgingPitchEnabled: false }),
+      })
+    );
+  });
+
+  it('resets judging pitch to off when judging is disabled', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([]);
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: false,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+      judgingOpen: false,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [],
+    });
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          judgingEnabled: false,
+          judgingPitchEnabled: false,
+        }),
+      })
+    );
+  });
+
+  it('allows toggling judging pitch after scoring has started', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      timezone: 'America/New_York',
+      judgingEnabled: true,
+      judgingPitchEnabled: false,
+      projectsHidden: true,
+      judgesPerProject: 3,
+      judgingAssignmentsPublishedAt: new Date('2026-10-10T12:00:00Z'),
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+    });
+    prisma.judgingTrack.findMany.mockResolvedValue([
+      {
+        id: 'track-1',
+        name: 'General',
+        description: null,
+        questionsJson: [],
+        _count: { submissions: 1 },
+      },
+    ]);
+    await saveJudgingConfig('event-1', {
+      judgingEnabled: true,
+      judgingPitchEnabled: true,
+      projectsHidden: true,
+      judgingOpen: true,
+      judgesPerProject: 3,
+      judgingSubmissionsOpenAt: null,
+      judgingSubmissionsCloseAt: null,
+      criteria: [],
+      tracks: [
+        {
+          id: 'track-1',
+          name: 'General',
+          description: null,
+          questions: [],
+          criteria: [],
+        },
+      ],
+    });
+    expect(prisma.event.update).toHaveBeenCalledWith({
+      where: { id: 'event-1' },
+      data: expect.objectContaining({
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
+        judgingOpen: true,
+        projectsHidden: true,
+      }),
+    });
+  });
+
+  it('rejects a non-boolean judging pitch value', async () => {
+    await expect(
+      saveJudgingConfig('event-1', { judgingPitchEnabled: 'true' } as any)
+    ).rejects.toThrow('Pitch setting must be on or off.');
+    expect(prisma.event.update).not.toHaveBeenCalled();
+  });
+
   it('rebalances assignments when judgesPerProject increases after scoring starts', async () => {
     prisma.event.findUnique
       .mockResolvedValueOnce({
@@ -418,6 +563,7 @@ describe('saveJudgingConfig', () => {
 
     const result = await saveJudgingConfig('event-1', {
       judgingEnabled: true,
+      judgingPitchEnabled: false,
       projectsHidden: true,
       judgingOpen: true,
       judgesPerProject: 2,
@@ -523,6 +669,7 @@ describe('saveJudgingConfig', () => {
 
     const result = await saveJudgingConfig('event-1', {
       judgingEnabled: true,
+      judgingPitchEnabled: false,
       projectsHidden: true,
       judgingOpen: true,
       judgesPerProject: 1,
@@ -575,6 +722,7 @@ describe('saveJudgingConfig', () => {
     await expect(
       saveJudgingConfig('event-1', {
         judgingEnabled: true,
+        judgingPitchEnabled: false,
         projectsHidden: true,
         judgingOpen: true,
         judgesPerProject: 2,

@@ -29,7 +29,7 @@ const views: Array<{ id: JudgingView; label: string }> = [
 export default function OrganizerEventJudgingPage() {
   const params = useParams<{ eventId: string }>();
   const classes = useManagementClasses();
-  const { capabilities } = useEventWorkspace();
+  const { capabilities, updateEvent } = useEventWorkspace();
   const [config, setConfig] = useState<EventJudgingConfig | null>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<JudgingView>('setup');
@@ -149,6 +149,9 @@ export default function OrganizerEventJudgingPage() {
               {config.judgingOpen ? 'Scoring open' : 'Scoring closed'}
             </ManagementBadge>
           )}
+          {config.judgingEnabled && config.judgingPitchEnabled && (
+            <ManagementBadge tone="success">Pitch enabled</ManagementBadge>
+          )}
         </div>
       </div>
 
@@ -162,7 +165,13 @@ export default function OrganizerEventJudgingPage() {
         <JudgingSetupEditor
           config={config}
           eventId={params.eventId}
-          onSaved={setConfig}
+          onSaved={saved => {
+            setConfig(saved);
+            updateEvent?.({
+              judgingEnabled: saved.judgingEnabled,
+              judgingPitchEnabled: saved.judgingPitchEnabled,
+            });
+          }}
         />
       )}
       {view === 'judges' && (

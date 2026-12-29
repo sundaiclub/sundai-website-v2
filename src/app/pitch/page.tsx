@@ -44,6 +44,7 @@ export default async function PitchLandingPage() {
       startTime: { lte: now },
       endTime: { gte: now },
       pitchSessions: { some: { phase: { not: 'FINISHED' } } },
+      AND: [{ OR: [{ judgingEnabled: false }, { judgingPitchEnabled: true }] }],
       ...(hacker.role === 'SITE_ADMIN'
         ? {}
         : {

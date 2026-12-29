@@ -356,6 +356,7 @@ function buildEventDetail(
     startTime: eventFixture.startTime,
     endTime: eventFixture.endTime,
     judgingEnabled: false,
+    judgingPitchEnabled: false,
     projectsHidden: false,
     judgingSubmissionsCloseAt: null,
     publicStatus: 'OPEN',
@@ -1042,6 +1043,24 @@ describe('/events/[chapterSlug]/[eventSlug] public detail page', () => {
         );
       }
     );
+
+    it('shows Pitch on a judged event when judgingPitchEnabled is enabled', async () => {
+      await renderDetailPage(
+        buildEventDetail({
+          judgingEnabled: true,
+          judgingPitchEnabled: true,
+          judgingSubmissionsCloseAt: deadline,
+          viewerCanManageEvent: true,
+        }),
+        'pitch'
+      );
+
+      expect(screen.getByRole('link', { name: 'Pitch' })).toHaveAttribute(
+        'aria-current',
+        'page'
+      );
+      expect(screen.getByTestId('event-pitch-controller')).toBeInTheDocument();
+    });
 
     it.each([
       ['before the deadline', '2026-10-23T18:00:00.001Z', null, false],

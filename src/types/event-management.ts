@@ -423,6 +423,8 @@ export type OrganizerEventSettings = {
   approvedCount?: number;
   autoPromoteWaitlist?: boolean;
   trackAttendance?: boolean;
+  sendLocationReminder?: boolean;
+  locationReminderSentAt?: ISODateTimeString | Date | null;
   approvedDetailsJson?: JsonObject | null;
   guideUrl?: string | null;
   applicationQuestionsJson?: JsonValue | null;
@@ -531,6 +533,7 @@ export interface ApplicationControlsState {
 
 export interface PublicEventDetail extends PublicEventCard {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingSubmissionsCloseAt: ISODateTimeString | Date | null;
   description?: string | null;

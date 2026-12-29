@@ -1,4 +1,5 @@
 import { projectEditLockResponse } from '@/lib/projectEditLock';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import type { ProjectStatus } from '@prisma/client';
@@ -135,6 +136,7 @@ export async function PATCH(
         endTime: true,
         requireGithubUrl: true,
         judgingEnabled: true,
+        judgingPitchEnabled: true,
         pitchSessions: {
           select: { id: true, phase: true },
           orderBy: { createdAt: 'asc' },
@@ -187,7 +189,7 @@ export async function PATCH(
               event.endTime !== null &&
               event.endTime >= now;
             return pitchEventIds.includes(event.id) &&
-              !event.judgingEnabled &&
+              isEventPitchEnabled(event) &&
               pitch &&
               isHappening &&
               pitch.phase !== 'FINISHED'

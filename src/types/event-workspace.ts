@@ -56,6 +56,8 @@ export interface EventWorkspaceEvent {
   applicationsOpen: boolean;
   autoPromoteWaitlist: boolean;
   trackAttendance: boolean;
+  judgingEnabled?: boolean;
+  judgingPitchEnabled?: boolean;
   publicUrl: string;
   hasApprovedOnlyDetails: boolean;
 }

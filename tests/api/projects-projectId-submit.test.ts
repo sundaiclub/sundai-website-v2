@@ -504,6 +504,62 @@ describe('/api/projects/[projectId]/submit', () => {
       jest.useRealTimers();
     });
 
+    it('joins the pitch queue of a judged event when judgingPitchEnabled is true', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-28T17:00:00.000Z'));
+      mockPrisma.hacker.findUnique.mockResolvedValue({
+        id: mockHackerId,
+        role: 'HACKER',
+      } as any);
+      mockPrisma.project.findUnique.mockResolvedValue({
+        id: mockProjectId,
+        launchLeadId: mockHackerId,
+        participants: [],
+      } as any);
+      mockPrisma.project.update.mockResolvedValue({
+        id: mockProjectId,
+        status: 'APPROVED',
+      } as any);
+      (mockPrisma.event.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'event-judged-pitch',
+          judgingEnabled: true,
+          judgingPitchEnabled: true,
+          startTime: new Date('2026-08-28T16:00:00.000Z'),
+          endTime: new Date('2026-08-28T21:00:00.000Z'),
+          pitchSessions: [{ id: 'pitch-1', phase: 'VOTING' }],
+        },
+      ]);
+      (mockPrisma.pitchProject.findMany as jest.Mock).mockResolvedValue([]);
+      (mockPrisma.pitchProject.findFirst as jest.Mock).mockResolvedValue(null);
+
+      const request = new NextRequest(
+        `http://localhost:3000/api/projects/${mockProjectId}/submit`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'APPROVED',
+            eventIds: ['event-judged-pitch'],
+            pitchEventIds: ['event-judged-pitch'],
+          }),
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
+
+      expect(
+        (await PATCH(request, { params: { projectId: mockProjectId } })).status
+      ).toBe(200);
+      expect(mockPrisma.eventProject.upsert).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.pitchProject.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            pitchSessionId: 'pitch-1',
+            projectId: mockProjectId,
+          }),
+        })
+      );
+      jest.useRealTimers();
+    });
+
     it('skips a requested pitch queue that already has the project', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-08-28T17:00:00.000Z'));
       mockPrisma.hacker.findUnique.mockResolvedValue({

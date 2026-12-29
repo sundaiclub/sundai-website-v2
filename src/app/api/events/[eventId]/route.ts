@@ -33,6 +33,7 @@ import {
   redactPublicEventForViewer,
 } from '@/lib/publicEvents';
 import { requireEventSettingsManager } from '@/lib/eventManagementApi';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
 import { approveEventStaffRegistrations } from '@/lib/eventStaffRegistrations';
 import { sendCheckInTickets } from '@/lib/eventCheckInTickets';
@@ -142,6 +143,8 @@ export async function GET(
         capacity: true,
         applicationMode: true,
         applicationRequired: true,
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
         projectsHidden: true,
         applicationsOpen: true,
         applicationsClosedAt: true,
@@ -253,10 +256,12 @@ export async function GET(
       viewerIsSignedIn: Boolean(viewer),
     });
 
+    const pitchEnabled = isEventPitchEnabled(event);
     const pitchPhase = event.pitchSessions?.[0]?.phase ?? null;
     const viewerCanViewPitch =
-      viewerCanViewApprovedDetails ||
-      Boolean(userId && pitchPhase && pitchPhase !== 'VOTING');
+      pitchEnabled &&
+      (viewerCanViewApprovedDetails ||
+        Boolean(userId && pitchPhase && pitchPhase !== 'VOTING'));
 
     if (!viewerCanViewPitch) {
       return privateJson({

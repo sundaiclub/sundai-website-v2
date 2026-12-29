@@ -456,6 +456,7 @@ model Event {
   trackAttendance               Boolean                  @default(false)
   // Judging: submissions default to the event window unless overridden.
   judgingEnabled                Boolean                  @default(false)
+  judgingPitchEnabled           Boolean                  @default(false)
   projectsHidden                Boolean                  @default(false)
   judgingOpen                   Boolean                  @default(false)
   judgesPerProject              Int                      @default(3)

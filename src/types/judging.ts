@@ -36,6 +36,7 @@ export interface JudgingTrackConfig {
 
 export interface JudgingSettings {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingOpen: boolean;
   judgesPerProject: number;

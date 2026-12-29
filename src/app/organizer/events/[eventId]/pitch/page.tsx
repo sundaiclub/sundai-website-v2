@@ -10,6 +10,7 @@ import {
   ManagementSection,
   useManagementClasses,
 } from '../../../../components/ManagementSurface';
+import { isEventPitchEnabled } from '@/lib/judging';
 import { useEventWorkspace } from '../WorkspaceShell';
 
 type PitchProject = {
@@ -110,12 +111,14 @@ export default function OrganizerEventPitchPage() {
     );
   }
 
+  const pitchEnabled = isEventPitchEnabled(workspace.event);
+
   return (
     <ManagementSection
       title="Pitch summary"
       description="Review event pitch state here, then open the focused controller to operate the live session."
       actions={
-        workspace.event.status !== 'DRAFT' ? (
+        workspace.event.status !== 'DRAFT' && pitchEnabled ? (
           <ManagementLinkButton
             href={`${workspace.event.publicUrl}?tab=pitch`}
             variant="primary"
@@ -125,6 +128,14 @@ export default function OrganizerEventPitchPage() {
         ) : undefined
       }
     >
+      {!pitchEnabled && (
+        <div className="mb-4">
+          <ManagementAlert>
+            Pitch is currently off because judging is enabled for this event.
+            Turn on Enable pitch in Judging setup to use the pitch controller.
+          </ManagementAlert>
+        </div>
+      )}
       {projects.length === 0 ? (
         <ManagementEmptyState>
           No projects are currently in this event&apos;s pitch sessions.

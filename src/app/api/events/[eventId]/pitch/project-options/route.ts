@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { isEventPitchEnabled } from '@/lib/judging';
 import prisma from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,8 @@ export async function GET(
         id: true,
         startTime: true,
         endTime: true,
+        judgingEnabled: true,
+        judgingPitchEnabled: true,
         chapter: {
           select: {
             memberships: {
@@ -72,7 +75,12 @@ export async function GET(
       event.startTime <= now && Boolean(event.endTime && event.endTime >= now);
 
     if (!canUseChooser) return new NextResponse('Forbidden', { status: 403 });
-    if (!isActive || !pitchSession || pitchSession.phase === 'FINISHED') {
+    if (
+      !isEventPitchEnabled(event) ||
+      !isActive ||
+      !pitchSession ||
+      pitchSession.phase === 'FINISHED'
+    ) {
       return NextResponse.json(
         { message: 'This pitch is not open for project additions' },
         { status: 400 }

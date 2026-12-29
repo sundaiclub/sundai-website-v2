@@ -274,6 +274,7 @@ export async function loadJudgingConfig(
       endTime: true,
       timezone: true,
       judgingEnabled: true,
+      judgingPitchEnabled: true,
       projectsHidden: true,
       judgingOpen: true,
       judgesPerProject: true,
@@ -321,6 +322,7 @@ export async function loadJudgingConfig(
   const criteria = event.judgingCriteria.map(toCriterion);
   return {
     judgingEnabled: event.judgingEnabled,
+    judgingPitchEnabled: event.judgingPitchEnabled,
     projectsHidden: event.projectsHidden,
     judgingOpen: event.judgingOpen,
     judgesPerProject: event.judgesPerProject,
@@ -444,6 +446,7 @@ export async function saveJudgingConfig(
       select: {
         timezone: true,
         judgingEnabled: true,
+        judgingPitchEnabled: true,
         projectsHidden: true,
         judgesPerProject: true,
         judgingAssignmentsPublishedAt: true,
@@ -458,6 +461,12 @@ export async function saveJudgingConfig(
       typeof input.projectsHidden !== 'boolean'
     ) {
       throw new JudgingError('Project visibility must be on or off.');
+    }
+    if (
+      input.judgingPitchEnabled !== undefined &&
+      typeof input.judgingPitchEnabled !== 'boolean'
+    ) {
+      throw new JudgingError('Pitch setting must be on or off.');
     }
     const opensAt = optionalDate(
       input.judgingSubmissionsOpenAt,
@@ -483,6 +492,10 @@ export async function saveJudgingConfig(
     }
     const scoringOpen =
       input.judgingEnabled === true && input.judgingOpen === true;
+    const judgingPitchEnabled =
+      input.judgingEnabled === true
+        ? (input.judgingPitchEnabled ?? event.judgingPitchEnabled ?? false)
+        : false;
     if (scoringOpen && !event.judgingAssignmentsPublishedAt) {
       const effectiveClose = closesAt ?? event.endTime;
       if (!effectiveClose || effectiveClose >= new Date()) {
@@ -576,6 +589,7 @@ export async function saveJudgingConfig(
         where: { id: eventId },
         data: {
           judgingEnabled: input.judgingEnabled === true,
+          judgingPitchEnabled,
           judgingOpen: scoringOpen,
           projectsHidden: input.projectsHidden ?? event.projectsHidden,
           judgesPerProject: input.judgesPerProject,
@@ -611,6 +625,7 @@ export async function saveJudgingConfig(
       where: { id: eventId },
       data: {
         judgingEnabled: input.judgingEnabled === true,
+        judgingPitchEnabled,
         projectsHidden:
           input.projectsHidden ??
           (input.judgingEnabled === true && !event.judgingEnabled

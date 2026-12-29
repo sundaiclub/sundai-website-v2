@@ -42,6 +42,7 @@ type DraftTrack = {
 
 type Draft = {
   judgingEnabled: boolean;
+  judgingPitchEnabled: boolean;
   projectsHidden: boolean;
   judgingOpen: boolean;
   judgesPerProject: string;
@@ -79,6 +80,7 @@ function draftFromConfig(config: EventJudgingConfig): Draft {
   const defaults = defaultWindow(config);
   return {
     judgingEnabled: config.judgingEnabled,
+    judgingPitchEnabled: config.judgingPitchEnabled === true,
     projectsHidden: config.projectsHidden,
     judgingOpen: config.judgingOpen,
     judgesPerProject: String(config.judgesPerProject),
@@ -127,6 +129,7 @@ function inputFromDraft(
 ): JudgingConfigInput {
   return {
     judgingEnabled: draft.judgingEnabled,
+    judgingPitchEnabled: draft.judgingPitchEnabled,
     projectsHidden: draft.projectsHidden,
     judgingOpen: draft.judgingOpen,
     judgesPerProject: Number(draft.judgesPerProject),
@@ -470,6 +473,9 @@ export default function JudgingSetupEditor({
                 setDraft(current => ({
                   ...current,
                   judgingEnabled: event.target.checked,
+                  judgingPitchEnabled: event.target.checked
+                    ? current.judgingPitchEnabled
+                    : false,
                   projectsHidden: event.target.checked
                     ? true
                     : current.projectsHidden,
@@ -481,6 +487,32 @@ export default function JudgingSetupEditor({
               <span className="font-semibold">Enable judging</span>
               <span className={`block text-sm ${classes.mutedText}`}>
                 Participants choose a track and answer its questions.
+              </span>
+            </span>
+          </label>
+          <label
+            className={`flex items-start gap-3 ${
+              draft.judgingEnabled ? '' : 'cursor-not-allowed opacity-50'
+            }`}
+          >
+            <input
+              checked={draft.judgingPitchEnabled}
+              className={`${classes.checkbox} mt-1`}
+              disabled={!draft.judgingEnabled}
+              onChange={event =>
+                setDraft(current => ({
+                  ...current,
+                  judgingPitchEnabled: event.target.checked,
+                }))
+              }
+              type="checkbox"
+            />
+            <span>
+              <span className="font-semibold">Enable pitch</span>
+              <span className={`block text-sm ${classes.mutedText}`}>
+                {draft.judgingEnabled
+                  ? 'Show the Pitch tab on this event and let participants add projects to the pitch queue while the event is live.'
+                  : 'Pitch is already enabled when judging is off. Enable judging to configure pitch alongside judging.'}
               </span>
             </span>
           </label>
