@@ -41,8 +41,9 @@ export async function PUT(
         { status: 400 }
       );
     }
-    await saveJudgingConfig(params.eventId, body);
-    return NextResponse.json(await loadJudgingConfig(params.eventId));
+    const rebalance = await saveJudgingConfig(params.eventId, body);
+    const config = await loadJudgingConfig(params.eventId);
+    return NextResponse.json(rebalance ? { ...config, rebalance } : config);
   } catch (error) {
     return judgingErrorResponse(error, '[EVENT_JUDGING_PUT]');
   }

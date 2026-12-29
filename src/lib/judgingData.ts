@@ -6,6 +6,7 @@ import {
   allocateJudgingAssignments,
   pullJudgingAssignments,
   reassignJudgingAssignments,
+  rebalanceJudgingTarget,
 } from '@/lib/judgingAssignments';
 import {
   EventDateTimeInputError,
@@ -46,6 +47,7 @@ import {
   type JudgingLeaderboardRow,
   type JudgingQuestion,
   type JudgingResults,
+  type JudgingTargetRebalanceResult,
   type ProjectJudgingOption,
 } from '@/types/judging';
 
@@ -435,7 +437,7 @@ function cleanQuestions(value: unknown, trackName: string): JudgingQuestion[] {
 export async function saveJudgingConfig(
   eventId: string,
   input: JudgingConfigInput
-): Promise<void> {
+): Promise<JudgingTargetRebalanceResult | null> {
   return withJudgingEventLock(eventId, async tx => {
     const event = await tx.event.findUnique({
       where: { id: eventId },
@@ -559,7 +561,6 @@ export async function saveJudgingConfig(
         criteria: currentCriteria(track.id),
       }));
       if (
-        input.judgesPerProject !== event.judgesPerProject ||
         JSON.stringify(tracks) !== JSON.stringify(currentTracks) ||
         JSON.stringify(eventCriteria) !==
           JSON.stringify(currentCriteria(null)) ||
@@ -567,7 +568,7 @@ export async function saveJudgingConfig(
         iso(closesAt) !== iso(event.judgingSubmissionsCloseAt)
       ) {
         throw new JudgingError(
-          'Assignments, tracks, criteria, and submission dates are fixed because scoring has started.',
+          'Tracks, criteria, and submission dates are fixed because scoring has started.',
           409
         );
       }
@@ -577,9 +578,13 @@ export async function saveJudgingConfig(
           judgingEnabled: input.judgingEnabled === true,
           judgingOpen: scoringOpen,
           projectsHidden: input.projectsHidden ?? event.projectsHidden,
+          judgesPerProject: input.judgesPerProject,
         },
       });
-      return;
+      if (input.judgesPerProject !== event.judgesPerProject) {
+        return rebalancePublishedTarget(tx, eventId);
+      }
+      return null;
     }
 
     for (const track of tracks) {
@@ -723,6 +728,7 @@ export async function saveJudgingConfig(
         data: { judgingAssignmentsPublishedAt: new Date() },
       });
     }
+    return null;
   });
 }
 
@@ -1673,6 +1679,47 @@ async function rebalancePublishedAssignments(
     result.pulled = added.length + moved.length;
   }
   return result;
+}
+
+/**
+ * Adjusts published assignments after `judgesPerProject` changes during
+ * scoring: adds eligible judges for under-covered projects and removes only
+ * unstarted, non-open assignments from over-covered projects.
+ */
+async function rebalancePublishedTarget(
+  tx: Prisma.TransactionClient,
+  eventId: string
+): Promise<JudgingTargetRebalanceResult | null> {
+  const state = await publishedAssignmentState(tx, eventId);
+  if (!state) return null;
+  const { added, removed, undercovered, overTarget } =
+    rebalanceJudgingTarget(state);
+
+  const removedByJudge = new Map<string, string[]>();
+  for (const item of removed) {
+    removedByJudge.set(item.judgeId, [
+      ...(removedByJudge.get(item.judgeId) ?? []),
+      item.submissionId,
+    ]);
+  }
+  for (const [judgeId, submissionIds] of Array.from(removedByJudge)) {
+    await tx.judgingAssignment.deleteMany({
+      where: { judgeId, submissionId: { in: submissionIds } },
+    });
+  }
+  if (added.length) {
+    await tx.judgingAssignment.createMany({ data: added });
+  }
+
+  const titleOf = new Map(
+    state.projects.map(project => [project.id, project.title])
+  );
+  return {
+    added: added.length,
+    removed: removed.length,
+    undercoveredProjects: undercovered.map(id => titleOf.get(id)!),
+    overTargetProjects: overTarget.map(id => titleOf.get(id)!),
+  };
 }
 
 /**

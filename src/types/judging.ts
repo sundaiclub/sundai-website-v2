@@ -66,6 +66,16 @@ export interface JudgeRebalanceResult {
   uncoveredProjects: string[];
 }
 
+/** How changing judges per project during scoring adjusted live assignments. */
+export interface JudgingTargetRebalanceResult {
+  added: number;
+  removed: number;
+  /** Titles of projects still below the target because no more eligible judges exist. */
+  undercoveredProjects: string[];
+  /** Titles of projects still above the target because remaining assignments are started or open. */
+  overTargetProjects: string[];
+}
+
 export interface EventJudgingConfig extends JudgingSettings {
   judgingAssignmentsPublishedAt: string | null;
   eventStartTime: string;

@@ -52,24 +52,56 @@ it('selects project hiding when judging is enabled, and saves an explicit public
   expect(hide).not.toBeChecked();
 });
 
-it('locks allocation settings after publication but allows scoring to close', () => {
+it('locks tracks and criteria after publication while allowing judges per project and scoring to change', async () => {
+  const onSaved = jest.fn();
+  const publishedConfig: EventJudgingConfig = {
+    ...config,
+    judgingEnabled: true,
+    judgingOpen: true,
+    judgingAssignmentsPublishedAt: '2026-10-22T12:00:00Z',
+  };
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      ...publishedConfig,
+      judgesPerProject: 2,
+      rebalance: {
+        added: 0,
+        removed: 4,
+        undercoveredProjects: [],
+        overTargetProjects: ['Project Alpha'],
+      },
+    }),
+  });
   render(
     <JudgingSetupEditor
       eventId="event-1"
-      config={{
-        ...config,
-        judgingEnabled: true,
-        judgingOpen: true,
-        judgingAssignmentsPublishedAt: '2026-10-22T12:00:00Z',
-      }}
-      onSaved={jest.fn()}
+      config={publishedConfig}
+      onSaved={onSaved}
     />
   );
-  expect(
-    screen.getByRole('spinbutton', { name: /Judges per project/ })
-  ).toBeDisabled();
+  const judgesPerProject = screen.getByRole('spinbutton', {
+    name: /Judges per project/,
+  });
+  expect(judgesPerProject).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Add track' })).toBeDisabled();
   expect(screen.getByRole('checkbox', { name: /Open scoring/ })).toBeEnabled();
+
+  fireEvent.change(judgesPerProject, { target: { value: '2' } });
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Save judging setup' })[0]
+  );
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const request = (global.fetch as jest.Mock).mock.calls[0][1];
+  expect(JSON.parse(request.body)).toMatchObject({ judgesPerProject: 2 });
+  expect(onSaved).toHaveBeenCalledWith({
+    ...publishedConfig,
+    judgesPerProject: 2,
+  });
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Judging setup saved. 4 assignments removed. Kept started or open reviews above the new target for: Project Alpha.'
+  );
 });
 
 it('keeps projects hidden when scoring or judging is disabled until the visibility toggle is cleared', () => {

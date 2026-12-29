@@ -279,6 +279,7 @@ describe('organizer judging APIs', () => {
   });
 
   it('saves the setup and returns the fresh config', async () => {
+    (saveJudgingConfig as jest.Mock).mockResolvedValue(null);
     (loadJudgingConfig as jest.Mock).mockResolvedValue({ tracks: [] });
     const body = { judgingEnabled: false, tracks: [], criteria: [] };
     const response = await putJudgingConfig(
@@ -290,6 +291,41 @@ describe('organizer judging APIs', () => {
     );
     expect(response.status).toBe(200);
     expect(saveJudgingConfig).toHaveBeenCalledWith(eventId, body);
+    await expect(response.json()).resolves.toEqual({ tracks: [] });
+  });
+
+  it('includes rebalance details when judgesPerProject changes during scoring', async () => {
+    const rebalance = {
+      added: 2,
+      removed: 0,
+      undercoveredProjects: [],
+      overTargetProjects: [],
+    };
+    (saveJudgingConfig as jest.Mock).mockResolvedValue(rebalance);
+    (loadJudgingConfig as jest.Mock).mockResolvedValue({
+      judgesPerProject: 4,
+      tracks: [],
+    });
+    const body = {
+      judgingEnabled: true,
+      judgingOpen: true,
+      judgesPerProject: 4,
+      tracks: [],
+      criteria: [],
+    };
+    const response = await putJudgingConfig(
+      createJsonRequest(`/api/events/${eventId}/judging`, {
+        method: 'PUT',
+        body,
+      }) as Request,
+      createRouteContext({ eventId })
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      judgesPerProject: 4,
+      tracks: [],
+      rebalance,
+    });
   });
 
   it('invites a judge by email and reports delivery', async () => {
