@@ -37,6 +37,7 @@ import { isEventPitchEnabled } from '@/lib/judging';
 import { HttpsUrlInputError, normalizeOptionalHttpsUrl } from '@/lib/httpsUrls';
 import { approveEventStaffRegistrations } from '@/lib/eventStaffRegistrations';
 import { sendCheckInTickets } from '@/lib/eventCheckInTickets';
+import { LOCATION_REMINDER_LEAD_MS } from '@/lib/eventLocationReminders';
 import {
   closeLumaEventBeforeDelete,
   scheduleLumaEventSync,
@@ -348,6 +349,8 @@ export async function PATCH(
         chapterId: true,
         applicationMode: true,
         trackAttendance: true,
+        startTime: true,
+        locationReminderSentAt: true,
       },
     });
     if (!existingEvent) return new NextResponse('Not Found', { status: 404 });
@@ -387,6 +390,7 @@ export async function PATCH(
       applicationsClosedById,
       applicationsCloseReason,
       trackAttendance,
+      sendLocationReminder,
       staff,
       mcIds,
       votingEndTime,
@@ -442,6 +446,16 @@ export async function PATCH(
     if (trackAttendance !== undefined && typeof trackAttendance !== 'boolean') {
       return NextResponse.json(
         { message: 'trackAttendance must be a boolean' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      sendLocationReminder !== undefined &&
+      typeof sendLocationReminder !== 'boolean'
+    ) {
+      return NextResponse.json(
+        { message: 'sendLocationReminder must be a boolean' },
         { status: 400 }
       );
     }
@@ -521,6 +535,19 @@ export async function PATCH(
 
     const pitchConfigChanged =
       votingEndTime !== undefined || topProjectCount !== undefined;
+    const existingStartMs =
+      existingEvent.startTime instanceof Date
+        ? existingEvent.startTime.getTime()
+        : typeof existingEvent.startTime === 'string'
+          ? new Date(existingEvent.startTime).getTime()
+          : null;
+    const resetLocationReminder = Boolean(
+      existingEvent.locationReminderSentAt &&
+        parsedStartTime &&
+        existingStartMs !== null &&
+        parsedStartTime.getTime() !== existingStartMs &&
+        parsedStartTime.getTime() > Date.now() + LOCATION_REMINDER_LEAD_MS
+    );
 
     const eventUpdate = prisma.event.update({
       where: { id: params.eventId },
@@ -607,6 +634,12 @@ export async function PATCH(
           }),
         ...(trackAttendance !== undefined && {
           trackAttendance,
+        }),
+        ...(sendLocationReminder !== undefined && {
+          sendLocationReminder,
+        }),
+        ...(resetLocationReminder && {
+          locationReminderSentAt: null,
         }),
       },
     });

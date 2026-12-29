@@ -1174,4 +1174,78 @@ describe('/api/events/[eventId]', () => {
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
+
+  it('PATCH updates sendLocationReminder and resets locationReminderSentAt when rescheduled past the 2-hour window', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-admin' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'h-admin',
+      role: 'SITE_ADMIN',
+    });
+    const oldStart = new Date('2026-07-18T14:00:00.000Z');
+    const newStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    prisma.event.findUnique.mockResolvedValue({
+      id: 'evt-1',
+      chapterId: 'chapter-boston',
+      applicationMode: 'REQUIRES_APPROVAL',
+      trackAttendance: false,
+      startTime: oldStart,
+      locationReminderSentAt: new Date('2026-07-18T12:00:00.000Z'),
+    });
+    prisma.event.update.mockResolvedValue({ id: 'evt-1' });
+
+    const response = await PATCH_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          sendLocationReminder: true,
+          startTime: newStart.toISOString(),
+          timezone: 'America/New_York',
+        }),
+        headers: { 'content-type': 'application/json' },
+      }) as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+
+    expect(response.status).toBe(200);
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sendLocationReminder: true,
+          locationReminderSentAt: null,
+        }),
+      })
+    );
+  });
+
+  it('PATCH rejects non-boolean sendLocationReminder', async () => {
+    mockAuth.mockReturnValue({ userId: 'clerk-admin' });
+    prisma.hacker.findUnique.mockResolvedValue({
+      id: 'h-admin',
+      role: 'SITE_ADMIN',
+    });
+    prisma.event.findUnique
+      .mockResolvedValueOnce({
+        id: 'evt-1',
+        chapterId: 'chapter-boston',
+      })
+      .mockResolvedValueOnce({
+        chapterId: 'chapter-boston',
+        applicationMode: 'REQUIRES_APPROVAL',
+        trackAttendance: false,
+        startTime: new Date('2026-07-18T14:00:00.000Z'),
+        locationReminderSentAt: null,
+      });
+
+    const response = await PATCH_EVENT(
+      new NextRequest('http://localhost:3000/api/events/evt-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ sendLocationReminder: 'yes' }),
+        headers: { 'content-type': 'application/json' },
+      }) as any,
+      { params: { eventId: 'evt-1' } } as any
+    );
+
+    expect(response.status).toBe(400);
+    expect(prisma.event.update).not.toHaveBeenCalled();
+  });
 });

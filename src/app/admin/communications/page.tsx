@@ -84,8 +84,11 @@ export default function AdminCommunicationsPage() {
                         </span>{' '}
                         · {item.event.title}
                         <br />
-                        Sent by {item.sender?.name ?? 'an organizer'} on{' '}
-                        {new Date(item.sentAt).toLocaleString()}
+                        {!item.sender &&
+                        item.audienceDefinition?.purpose === 'LOCATION_REMINDER'
+                          ? 'Sent automatically'
+                          : `Sent by ${item.sender?.name ?? 'an organizer'}`}{' '}
+                        on {new Date(item.sentAt).toLocaleString()}
                       </>
                     }
                     title={item.subject ?? item.excerpt}

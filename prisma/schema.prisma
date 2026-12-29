@@ -454,6 +454,8 @@ model Event {
   applicationsClosedById        String?
   applicationsCloseReason       String?
   trackAttendance               Boolean                  @default(false)
+  sendLocationReminder          Boolean                  @default(true)
+  locationReminderSentAt        DateTime?
   // Judging: submissions default to the event window unless overridden.
   judgingEnabled                Boolean                  @default(false)
   judgingPitchEnabled           Boolean                  @default(false)
@@ -489,6 +491,7 @@ model Event {
   @@index([startTime])
   @@index([chapterId, status, startTime])
   @@index([visibility, status])
+  @@index([status, sendLocationReminder, locationReminderSentAt, startTime], map: "Event_location_reminder_due_idx")
 }
 
 // Anyone, signed in or not, can share a project idea on a public event.

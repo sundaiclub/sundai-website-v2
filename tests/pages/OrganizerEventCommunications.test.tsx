@@ -553,4 +553,54 @@ describe('/organizer/events/[eventId]/communications', () => {
       screen.getByRole('button', { name: /refresh communication history/i })
     ).toBeEnabled();
   });
+
+  it('shows automatic location reminder status and labels automated sends in history', async () => {
+    const automatedGroup = {
+      sendGroupId: 'group-auto-reminder',
+      audienceType: 'APPROVED',
+      audienceDefinition: {
+        statuses: ['APPROVED'],
+        purpose: 'LOCATION_REMINDER',
+      },
+      sender: null,
+      createdAt: '2026-07-18T12:00:00.000Z',
+      communications: [
+        {
+          ...sentCommunication,
+          id: 'blast-auto-email',
+          status: 'SENT',
+          subject: 'Location reminder: AI Build Night',
+          stats: stats({ total: 10, delivered: 10, failed: 0, accepted: 0 }),
+        },
+      ],
+    };
+    global.fetch = jest.fn(() =>
+      jsonResponse({
+        items: [automatedGroup],
+        chapterInvitationStatus: null,
+        locationReminder: {
+          enabled: true,
+          sentAt: '2026-07-18T12:00:00.000Z',
+          scheduledFor: '2026-07-18T12:00:00.000Z',
+          eventStatus: 'PUBLISHED',
+          eventStartTime: '2026-07-18T14:00:00.000Z',
+          timezone: 'America/New_York',
+        },
+        providerAvailability: {
+          email: { available: true },
+          sms: { available: true },
+        },
+      })
+    ) as jest.Mock;
+
+    await renderPage();
+
+    expect(
+      await screen.findByRole('heading', {
+        name: /automatic location reminder/i,
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Reminder sent')).toBeInTheDocument();
+    expect(screen.getByText(/sent automatically on/i)).toBeInTheDocument();
+  });
 });

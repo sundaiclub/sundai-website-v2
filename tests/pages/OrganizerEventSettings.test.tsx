@@ -1016,6 +1016,31 @@ describe('/organizer/events/[eventId]/settings', () => {
     expect(patchBodyForEvent()).not.toHaveProperty('status');
   });
 
+  it('loads and toggles the 2-hour location reminder setting', async () => {
+    mockEventFetch({
+      ...eventSettings,
+      sendLocationReminder: true,
+      locationReminderSentAt: '2026-07-12T12:00:00.000Z',
+    } as typeof eventSettings);
+    renderSettingsPage();
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'Send 2-hour location reminder',
+    });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/location reminder sent on/i)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(topSaveSettingsButton()!);
+
+    await waitFor(() =>
+      expect(patchBodyForEvent(eventSettings.id)).toEqual(
+        expect.objectContaining({ sendLocationReminder: false })
+      )
+    );
+  });
+
   it('denies event settings controls when the management read is forbidden', async () => {
     mockForbiddenFetch();
 
